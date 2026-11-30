@@ -63,3 +63,14 @@ Use one term per concept, everywhere: in the code, the UI and the docs.
 | Intent | The author's goal for a change, in their words |
 | Bible card | One fact, rule or angle in the story bible |
 | Thread | An open-thread bible card: a setup without its payoff |
+
+## Open source
+
+SoulWrite will be open source. Revenue, if any, comes from hosting, in-app AI usage, and fine-tuning models for clients. Build for that from day one:
+
+- **Self-hostable.** All config comes from env vars and Supabase secrets. No hard-coded keys, ids, emails or URLs.
+- **AI provider behind an interface.** Edge Functions call `providers/<name>.ts` through one `generate(context, schema)` function. Gemini is the first provider. Self-hosters can add others or bring their own key.
+- **Metering is built in.** `ai_usage` records calls and tokens per user per day. The hosted version can bill from it. Self-hosters can ignore it.
+- **No personal content in the repo.** Demo manuscripts and bible cards are imported from local files with `scripts/import-manuscript.mjs`. Blue Doublet lives in Vin's private project, not here.
+- **Training data needs consent.** Kept revisions (original, intent, kept text) are good fine-tuning pairs. Never use them without an explicit per-user opt-in. Export is a separate, documented feature.
+- **License: undecided.** The LICENSE file is still the Expo template's MIT notice. Replace it before the repo goes public.

@@ -1,0 +1,111 @@
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync } from 'node:fs';
+
+const db = new PGlite();
+const A = '11111111-1111-1111-1111-111111111111';
+const B = '22222222-2222-2222-2222-222222222222';
+let fails = 0;
+const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!cond) fails++; };
+
+await db.exec(`
+  create schema auth;
+  create table auth.users (id uuid primary key);
+  create function auth.uid() returns uuid language sql stable as
+    $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+  insert into auth.users values ('${A}'), ('${B}');
+  create role authenticated;
+`);
+await db.exec(readFileSync(process.argv[2], 'utf8'));
+await db.exec(`
+  grant usage on schema public, auth to authenticated;
+  grant all on all tables in schema public to authenticated;
+  grant execute on all functions in schema public, auth to authenticated;
+`);
+
+const as = async (uid, sql, params) => {
+  await db.exec(`reset role; set request.jwt.claim.sub = '${uid}'; set role authenticated;`);
+  return db.query(sql, params);
+};
+const one = async (uid, sql, params) => (await as(uid, sql, params)).rows[0];
+
+await as(A, 'select ensure_user_setup()');
+ok((await one(A, 'select count(*)::int c from voice_profiles')).c === 1, 'ensure_user_setup creates default profile');
+await as(A, 'select ensure_user_setup()');
+ok((await one(A, 'select count(*)::int c from voice_profiles')).c === 1, 'ensure_user_setup is idempotent');
+
+const proj = (await one(A, `insert into projects (type, title) values ('novel', 'Test') returning id`)).id;
+const sec = (await one(A, `insert into sections (project_id, position, label) values ($1, 1, 'Ch 1') returning id`, [proj])).id;
+const ids = [];
+for (let i = 1; i <= 4; i++) {
+  ids.push((await one(A, `insert into paragraphs (section_id, position, body) values ($1, $2, $3) returning id`, [sec, i * 1024, 'p' + i])).id);
+}
+const order = async () => (await as(A, `select body from paragraphs where section_id = $1 order by position`, [sec])).rows.map((r) => r.body).join(',');
+
+// RLS
+ok((await as(B, 'select * from projects')).rows.length === 0, 'RLS: B cannot read A projects');
+ok((await as(B, 'select * from paragraphs')).rows.length === 0, 'RLS: B cannot read A paragraphs');
+let denied = false;
+try { await as(B, `insert into sections (project_id, position, label) values ($1, 9, 'x')`, [proj]); } catch { denied = true; }
+ok(denied, 'RLS: B cannot insert into A project');
+ok((await as(B, `update paragraphs set body = 'hacked' where id = $1`, [ids[0]])).affectedRows === 0, 'RLS: B cannot update A paragraph');
+
+// Author edit bumps version, writes history, stales overlapping proposal
+const staleRev = (await one(A, `insert into revisions (project_id, section_id, source, range_ids, base_versions, original, proposed)
+  values ($1, $2, 'anchor', array[$3]::uuid[], jsonb_build_object($3::text, 1), '[]', '[{"body":"x"}]') returning id`, [proj, sec, ids[3]])).id;
+await as(A, `update paragraphs set body = 'p4 edited' where id = $1`, [ids[3]]);
+ok((await one(A, `select version from paragraphs where id = $1`, [ids[3]])).version === 2, 'author edit bumps version');
+ok((await one(A, `select count(*)::int c from paragraph_history where paragraph_id = $1`, [ids[3]])).c === 1, 'author edit writes history');
+ok((await one(A, `select status from revisions where id = $1`, [staleRev])).status === 'stale', 'author edit stales pending proposal');
+
+// Keep: replace p2,p3 with three paragraphs
+const rev = (await one(A, `insert into revisions (project_id, section_id, source, intent, range_ids, base_versions, original, proposed)
+  values ($1, $2, 'vague', 'test', array[$3, $4]::uuid[], jsonb_build_object($3::text, 1, $4::text, 1),
+          jsonb_build_array(jsonb_build_object('id', $3::text, 'body', 'p2'), jsonb_build_object('id', $4::text, 'body', 'p3')),
+          '[{"body":"n1"},{"body":"n2"},{"body":"n3"}]') returning id`, [proj, sec, ids[1], ids[2]])).id;
+
+// Bible card created by this revision, plus an existing card it updates
+const card = (await one(A, `insert into bible_cards (project_id, kind, subject, body, origin) values ($1, 'character', 'Link', 'old fact', 'author') returning id`, [proj])).id;
+const kept = (await one(A, 'select keep_revision($1) r', [rev])).r;
+ok(kept.ok === true && kept.new_ids.length === 3, 'keep_revision ok, 3 new ids');
+ok((await order()) === 'p1,n1,n2,n3,p4 edited', 'keep_revision order: ' + (await order()));
+await as(A, `select set_config('soulwrite.revision', $1, false)`, [rev]);
+await as(A, `update bible_cards set body = 'new fact' where id = $1`, [card]);
+await as(A, `insert into bible_cards (project_id, kind, body, origin) values ($1, 'world_fact', 'fresh card', 'auto_from_prose')`, [proj]);
+await as(A, `select set_config('soulwrite.revision', '', false)`);
+ok((await one(A, 'select keep_revision($1) r', [rev])).r.ok === false, 'keep twice refused');
+
+// Undo restores text and bible
+const undone = (await one(A, 'select undo_revision($1) r', [rev])).r;
+ok(undone.ok === true, 'undo_revision ok');
+ok((await order()) === 'p1,p2,p3,p4 edited', 'undo order: ' + (await order()));
+ok((await one(A, `select body from bible_cards where id = $1`, [card])).body === 'old fact', 'undo restores updated card');
+ok((await one(A, `select count(*)::int c from bible_cards where body = 'fresh card'`)).c === 0, 'undo removes created card');
+ok((await one(A, `select id from paragraphs where body = 'p2'`)).id === ids[1], 'undo restores original paragraph ids');
+
+// Insert after p1, with a tight gap forcing renumber
+await as(A, `update paragraphs set position = 1024.0000000001 where body = 'p2'`);
+await as(A, `update paragraphs set position = 1024.0000000002 where body = 'p3'`);
+const ins = (await one(A, `insert into revisions (project_id, section_id, source, insert_after, proposed)
+  values ($1, $2, 'anchor', $3, '[{"body":"ins"}]') returning id`, [proj, sec, ids[0]])).id;
+ok((await one(A, 'select keep_revision($1) r', [ins])).r.ok === true, 'insert with renumber ok');
+ok((await order()) === 'p1,ins,p2,p3,p4 edited', 'insert order: ' + (await order()));
+
+// Toss then undo reopens
+const t = (await one(A, `insert into revisions (project_id, section_id, source, insert_after, proposed) values ($1, $2, 'chat', $3, '[]') returning id`, [proj, sec, ids[0]])).id;
+await as(A, 'select toss_revision($1)', [t]);
+ok((await one(A, `select status from revisions where id = $1`, [t])).status === 'tossed', 'toss');
+await as(A, 'select undo_revision($1)', [t]);
+ok((await one(A, `select status from revisions where id = $1`, [t])).status === 'pending', 'undo toss reopens');
+
+// restore_card
+const hid = (await one(A, `select max(id) id from bible_history where card_id = $1 and action = 'update'`, [card])).id;
+await as(A, 'select restore_card($1)', [hid]);
+ok((await one(A, `select body from bible_cards where id = $1`, [card])).body === 'old fact', 'restore_card applies before');
+
+// ai_access is read-only for users
+denied = false;
+try { await as(A, `insert into ai_access (user_id) values ($1)`, [A]); } catch { denied = true; }
+ok(denied, 'users cannot grant themselves ai_access');
+
+console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
+process.exit(fails ? 1 : 0);

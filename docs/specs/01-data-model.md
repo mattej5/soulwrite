@@ -1,6 +1,6 @@
 # 01 Data model
 
-Postgres on hosted Supabase. All tables live in `public`. Every table has RLS enabled. This file is the source for `supabase/migrations/0001_init.sql`.
+Postgres on hosted Supabase. All tables live in `public`. Every table has RLS enabled. The implementation is `supabase/migrations/0001_init.sql`; where they differ, the migration wins. Test it with `npm run test:db` (PGlite, no Docker needed).
 
 ## Rules
 
@@ -13,6 +13,7 @@ Postgres on hosted Supabase. All tables live in `public`. Every table has RLS en
 
 ```sql
 create type project_type as enum ('novel', 'article', 'script', 'short_post');
+create type paragraph_kind as enum ('prose', 'break', 'note');  -- break = scene break, note = set-off text like a letter
 create type revision_status as enum ('pending', 'kept', 'tossed', 'undone', 'stale');
 create type revision_source as enum ('chat', 'anchor', 'vague', 'interview');
 create type card_kind as enum ('premise', 'character', 'canon_rule', 'style_rule', 'negative_constraint', 'world_fact', 'thread');
@@ -49,6 +50,7 @@ create table paragraphs (
   id uuid primary key default gen_random_uuid(),
   section_id uuid not null references sections on delete cascade,
   position double precision not null,  -- midpoint inserts; renumber when gaps < 1e-6
+  kind paragraph_kind not null default 'prose',  -- only prose gets a display number
   body text not null,
   version int not null default 1,      -- bumped on every change; used for stale checks
   updated_at timestamptz not null default now()
@@ -77,6 +79,7 @@ create table revisions (
   base_versions jsonb not null default '{}',  -- {paragraph_id: version} at proposal time
   original jsonb not null default '[]',       -- [{id, body}] snapshot of the range
   proposed jsonb not null,                    -- [{body}] new paragraphs, 0..n
+  result_ids uuid[] not null default '{}',    -- paragraphs created by keep; used by undo
   continuity_note text,
   bible_check jsonb,                          -- {passed: bool, notes: [..]}
   status revision_status not null default 'pending',
