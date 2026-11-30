@@ -1,8 +1,8 @@
-import { Text } from 'react-native';
+import { Pressable, Text } from 'react-native';
 
 import { Placeholder } from '@/components/placeholder';
-import { useAuth } from '@/lib/auth';
-import { colors, fonts } from '@/lib/theme';
+import { signOut, useAuth } from '@/lib/auth';
+import { colors, fonts, minTouch, radius } from '@/lib/theme';
 
 export default function Account() {
   const { session, preview } = useAuth();
@@ -11,6 +11,21 @@ export default function Account() {
       <Text style={{ fontFamily: fonts.sans, fontSize: 15, color: colors.ink2 }}>
         {preview ? 'Preview mode: Supabase is not configured.' : (session?.user.email ?? '')}
       </Text>
+      {session ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={signOut}
+          style={{
+            minHeight: minTouch,
+            borderRadius: radius.control,
+            borderWidth: 1,
+            borderColor: colors.lineStrong,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}>
+          <Text style={{ fontFamily: fonts.sansMedium, fontSize: 16, color: colors.ink }}>Sign out</Text>
+        </Pressable>
+      ) : null}
     </Placeholder>
   );
 }
