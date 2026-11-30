@@ -4,7 +4,7 @@
 -- Enums ---------------------------------------------------------------------
 
 create type project_type as enum ('novel', 'article', 'script', 'short_post');
-create type paragraph_kind as enum ('prose', 'break', 'note');
+create type paragraph_kind as enum ('prose', 'break', 'note', 'image');
 create type revision_status as enum ('pending', 'kept', 'tossed', 'undone', 'stale');
 create type revision_source as enum ('chat', 'anchor', 'vague', 'interview');
 create type card_kind as enum ('premise', 'character', 'canon_rule', 'style_rule', 'negative_constraint', 'world_fact', 'thread');
@@ -33,8 +33,13 @@ create table sections (
   project_id uuid not null references projects on delete cascade,
   position int not null,
   label text not null check (char_length(label) between 1 and 200),
+  -- Variants (spec 09): sections sharing a variant_group are alternatives for one slot.
+  variant_group uuid,
+  variant_label text,
+  is_default_variant boolean not null default true,
   unique (project_id, position) deferrable initially deferred
 );
+create index on sections (project_id, variant_group);
 
 create table paragraphs (
   id uuid primary key default gen_random_uuid(),
@@ -42,6 +47,10 @@ create table paragraphs (
   position double precision not null,
   kind paragraph_kind not null default 'prose',
   body text not null default '',
+  -- Image paragraphs (spec 09): {path, alt, caption?, width, height}; alt text is required.
+  media jsonb,
+  check ((kind = 'image') = (media is not null)),
+  check (kind <> 'image' or (media ? 'path' and coalesce(media ->> 'alt', '') <> '')),
   version int not null default 1,
   updated_at timestamptz not null default now()
 );
@@ -350,6 +359,10 @@ begin
   ) then
     update revisions set status = 'stale' where id = rev;
     return jsonb_build_object('ok', false, 'reason', 'stale');
+  end if;
+
+  if exists (select 1 from paragraphs where id = any(r.range_ids) and kind = 'image') then
+    return jsonb_build_object('ok', false, 'reason', 'image_in_range');
   end if;
 
   n := jsonb_array_length(r.proposed);

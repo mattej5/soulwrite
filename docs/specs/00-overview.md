@@ -14,6 +14,7 @@ Build specs for SoulWrite v1. Product decisions are in `../SPEC.md` (confirmed 2
 | 06-templates.md | The 4 writing-type templates and their interview questions |
 | 07-design-tokens.md | Colors, type, spacing, motion |
 | 08-delivery.md | Milestones, acceptance tests, demo script, course deliverables |
+| 09-roadmap-variants-reader-social.md | After Dec 9: alternate chapters, A/B tests, reader view, images, social |
 
 ## Architecture
 

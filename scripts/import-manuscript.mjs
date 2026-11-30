@@ -75,6 +75,15 @@ function toSections(items) {
   return sections;
 }
 
+// "Ch 10A" / "Ch 10B" share a slot; so do "Epilogue (Path A)..." / "Epilogue (Path B)...".
+function variantInfo(label) {
+  const ch = label.match(/^Ch (\d+)([A-Z])\b/);
+  if (ch) return { key: `ch${ch[1]}`, variant: `Path ${ch[2]}` };
+  const path = label.match(/\(Path ([A-Z])\)/);
+  if (path) return { key: label.replace(path[0], '').trim(), variant: `Path ${path[1]}` };
+  return null;
+}
+
 async function findUser(email) {
   for (let page = 1; ; page++) {
     const { data, error } = await db.auth.admin.listUsers({ page, perPage: 200 });
@@ -97,10 +106,18 @@ const project = must(
   await db.from('projects').insert({ owner_id: ownerId, type: args.type, title: args.title }).select('id').single(),
 );
 
+const groups = new Map();
 let paragraphCount = 0;
 for (const [i, s] of sections.entries()) {
+  const v = variantInfo(s.label);
+  let variant = {};
+  if (v) {
+    const isFirst = !groups.has(v.key);
+    if (isFirst) groups.set(v.key, crypto.randomUUID());
+    variant = { variant_group: groups.get(v.key), variant_label: v.variant, is_default_variant: isFirst };
+  }
   const section = must(
-    await db.from('sections').insert({ project_id: project.id, position: i + 1, label: s.label }).select('id').single(),
+    await db.from('sections').insert({ project_id: project.id, position: i + 1, label: s.label, ...variant }).select('id').single(),
   );
   const rows = s.paragraphs.map((p, j) => ({ section_id: section.id, position: (j + 1) * 1024, kind: p.kind, body: p.body }));
   for (let k = 0; k < rows.length; k += 500) must(await db.from('paragraphs').insert(rows.slice(k, k + 500)));

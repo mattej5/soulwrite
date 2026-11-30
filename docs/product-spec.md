@@ -106,7 +106,7 @@ If time runs short, cut other items first. The glow and the swipe are the last t
 
 ## Out of scope for v1
 
-MCP server, home-screen widget, idea journal, critique mode with a second model, fine-tuning, social stats, scheduling and publishing, payments, users bringing their own API key, and branching chapters.
+MCP server, home-screen widget, idea journal, critique mode with a second model, fine-tuning, social stats, scheduling and publishing, payments, and users bringing their own API key. Variants (alternate chapters), A/B tests, the reader view, images and social responses are on the roadmap in `docs/specs/09-roadmap-variants-reader-social.md`. v1 ships only their schema hooks.
 
 ## Demo content
 

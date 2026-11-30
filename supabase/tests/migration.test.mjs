@@ -107,5 +107,19 @@ denied = false;
 try { await as(A, `insert into ai_access (user_id) values ($1)`, [A]); } catch { denied = true; }
 ok(denied, 'users cannot grant themselves ai_access');
 
+// Images: alt text required; proposals cannot replace an image
+let badImage = false;
+try { await as(A, `insert into paragraphs (section_id, position, kind, media) values ($1, 99999, 'image', '{"path":"x.jpg"}')`, [sec]); } catch { badImage = true; }
+ok(badImage, 'image without alt text rejected');
+const img = (await one(A, `insert into paragraphs (section_id, position, kind, media) values ($1, 99999, 'image', '{"path":"x.jpg","alt":"A burning nib"}') returning id, version`, [sec]));
+const imgRev = (await one(A, `insert into revisions (project_id, section_id, source, range_ids, base_versions, proposed)
+  values ($1, $2, 'anchor', array[$3]::uuid[], jsonb_build_object($3::text, $4::int), '[{"body":"x"}]') returning id`, [proj, sec, img.id, img.version])).id;
+ok((await one(A, 'select keep_revision($1) r', [imgRev])).r.reason === 'image_in_range', 'keep refuses ranges with images');
+
+// Variants: two sections share a group
+const g = '33333333-3333-3333-3333-333333333333';
+await as(A, `insert into sections (project_id, position, label, variant_group, variant_label, is_default_variant) values ($1, 10, 'Ch 10A', $2, 'Path A', true), ($1, 11, 'Ch 10B', $2, 'Path B', false)`, [proj, g]);
+ok((await one(A, `select count(*)::int c from sections where variant_group = $1`, [g])).c === 2, 'variant group stores alternatives');
+
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);
