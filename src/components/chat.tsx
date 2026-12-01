@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 
 import { Icon, icons } from '@/components/ui';
 import { MicButton } from '@/components/mic';
@@ -38,6 +38,16 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
   const gate = useAiGate();
   const blocked = !gate.ok;
   const list = useRef<FlatList<ChatMessage>>(null);
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  // The composer grows with the text up to 30% of the window, then scrolls.
+  const maxInput = Math.max(minTouch, Math.round(useWindowDimensions().height * 0.3));
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const el = input.current as unknown as HTMLTextAreaElement | null;
+    if (!el?.style) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(Math.max(el.scrollHeight + 2, minTouch), maxInput)}px`;
+  }, [draft, maxInput]);
 
   useEffect(() => {
     let live = true;
@@ -227,6 +237,7 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
       ) : null}
       <View style={styles.inputRow}>
         <TextInput
+          ref={input}
           aria-label="Message"
           value={draft}
           onChangeText={setDraft}
@@ -236,7 +247,7 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
           multiline
           rows={Platform.OS === 'web' ? 1 : undefined}
           autoFocus={autoFocus}
-          style={styles.input}
+          style={[styles.input, { maxHeight: maxInput }, draft.includes('\n') || draft.length > 60 ? { borderRadius: radius.card } : null]}
           onKeyPress={(e) => {
             const ev = e.nativeEvent as { key: string; shiftKey?: boolean };
             if (Platform.OS === 'web' && ev.key === 'Enter' && !ev.shiftKey) {
@@ -350,7 +361,6 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     minHeight: minTouch,
-    maxHeight: 140,
     borderWidth: 1,
     borderColor: colors.lineStrong,
     borderRadius: 22,
