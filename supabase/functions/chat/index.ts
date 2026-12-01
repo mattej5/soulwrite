@@ -18,6 +18,7 @@ const OUTPUT_SCHEMA = {
   type: 'object',
   properties: { reply: { type: 'string', description: 'Your conversational answer to the author. Not manuscript prose.' } },
   required: ['reply'],
+  additionalProperties: false,
 };
 
 const TASK = `# Task
@@ -50,7 +51,7 @@ export default {
         .from('chat_messages')
         .insert([
           { project_id, role: 'user', body: message, meta: selected_ids?.length ? { selected_ids } : {}, created_at: new Date(now).toISOString() },
-          { project_id, role: 'assistant', body: out.reply, created_at: new Date(now + 1).toISOString() },
+          { project_id, role: 'assistant', body: out.reply, meta: {}, created_at: new Date(now + 1).toISOString() },
         ])
         .select('*');
       if (error) throw new Error(error.message);
