@@ -93,6 +93,7 @@ src/app/
 - Banned words as chips, with "+ Add" and remove.
 - Notes: a free-text field.
 - One profile per author, used in every project. There are no per-project overrides (decided 2026-12-01): a copy drifts from the default the moment the default changes. A project refines the voice with Style and Never cards in its own bible, which the AI reads right after the voice (03-ai.md context order).
+- Per-project samples: not now (decided 2026-12-01). Revisit if short posts start to sound like the novel.
 - Status: the override UI built in step 9 is removed when this is built. Existing override rows are converted (see 01-data-model.md, "Voice without overrides").
 
 ## Account
