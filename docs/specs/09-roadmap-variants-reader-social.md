@@ -134,6 +134,8 @@ No free text keeps moderation small: there's no harassment text, spam or slurs t
 
 ## 6. Loose ideas (unplaced story ideas)
 
+> Superseded 2026-12-01 by 11-ideas.md: ideas get their own top-level tab and table instead of a bible card kind.
+
 A place for ideas the author wants in the story but can't place yet: a line of dialogue, an image, a twist, a scene fragment.
 
 Name: "Loose ideas", not "story beats". Writers use "beat" for an event at a fixed point in the plot, and these ideas have no point yet.
@@ -178,5 +180,5 @@ Paragraph keys in editions are stable snapshot keys, not live paragraph ids. Res
 | B | Image paragraphs in the editor; editions; reader view; Unlisted links | A |
 | C | Reactions, feedback phrases, author replies, the editor heat strip, block/hide/report | B |
 | D | Variant UI in the editor; Reader's choice; variant-scoped bible | A, B |
-| Ideas | The Ideas tab, quick capture, `place-idea` | v1 bible and `propose` (after Dec 9) |
+| Ideas | See 11-ideas.md | `propose` (after Dec 3) |
 | E | A/B tests and results; follows and community; Public visibility with the age gate | C, D |

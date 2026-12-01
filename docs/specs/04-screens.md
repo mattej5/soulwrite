@@ -9,8 +9,9 @@ src/app/
   _layout.tsx                 auth gate, fonts, theme
   sign-in.tsx                 [iPhone · Sign in]
   auth/callback.tsx           magic-link landing
-  (main)/_layout.tsx          compact: bottom tabs (Projects, Voice, Account); regular: same tabs as a top bar
+  (main)/_layout.tsx          compact: bottom tabs (Projects, Ideas, Voice, Account); regular: same tabs as a top bar
   (main)/index.tsx            [iPhone · Projects]
+  (main)/ideas.tsx            ideas inbox (11-ideas.md)
   (main)/voice.tsx            [iPhone · Voice profile]
   (main)/account.tsx          sign out, delete account, AI access status
   project/new.tsx             [iPhone · New project]
@@ -90,7 +91,9 @@ src/app/
 - Samples list (title and word count), "Paste a sample" (title plus a text area, 20,000 characters max), and Delete.
 - Rules list with toggles, plus "Add rule".
 - Banned words as chips, with "+ Add" and remove.
-- Project overrides: each project's override with its notes. Creating an override copies the default profile.
+- Notes: a free-text field.
+- One profile per author, used in every project. There are no per-project overrides (decided 2026-12-01): a copy drifts from the default the moment the default changes. A project refines the voice with Style and Never cards in its own bible, which the AI reads right after the voice (03-ai.md context order).
+- Status: the override UI built in step 9 is removed when this is built. Existing override rows are converted (see 01-data-model.md, "Voice without overrides").
 
 ## Account
 - Email, "AI access: on / off", and "Today: N of M AI calls."

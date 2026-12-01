@@ -242,3 +242,14 @@ Apply `before` from the history row to the card, and write a `restore` history r
 | Bible card | Interview, approve a suggestion, author adds | Bible drawer | Author edit, auto-update on keep | Author delete, dismiss |
 | Voice profile and samples | Paste a sample | Voice screen | Toggle rules, edit words | Remove a sample |
 | Chat message | Talk it out | Chat sheet | n/a | Clear the chat |
+
+## Voice without overrides (decided 2026-12-01, not built)
+
+- `voice_profiles` keeps one row per owner with `project_id is null`. New rows with a `project_id` are refused (a check constraint or a policy).
+- Migration for existing overrides, per override row:
+  - Each rule that is on in the override and not in the default becomes a `style_rule` card in that project (`origin='author'`, `author_owned=true`).
+  - Each banned word that is in the override and not in the default becomes one `negative_constraint` card: "Never use: a, b, c."
+  - Notes become a `style_rule` card if not empty.
+  - Samples that are only in the override are moved to the default profile if the default has fewer than 3; otherwise they are listed for the author before the row is deleted.
+  - Then the override row is deleted.
+- The context builder reads only the default profile.
