@@ -108,6 +108,7 @@ export default {
             proposed,
             continuityNote: p.continuity_note,
             check,
+            section: built.inSection,
           });
         }
       }

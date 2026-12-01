@@ -73,6 +73,16 @@ export type Revision = {
   created_at: string;
 };
 
+export type CardHistory = {
+  id: number;
+  card_id: string;
+  action: 'create' | 'update' | 'delete' | 'restore' | 'approve' | 'dismiss';
+  before: Partial<BibleCard> | null;
+  after: Partial<BibleCard> | null;
+  origin: CardOrigin;
+  changed_at: string;
+};
+
 export type RangeSuggestion = { ids: string[]; reason: string };
 
 export type CardUpdate = { key: string; action: 'create' | 'update' | 'paid_off'; card: BibleCard; revisionId: string; at: number };

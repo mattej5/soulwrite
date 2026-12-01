@@ -3,6 +3,7 @@ import * as Linking from 'expo-linking';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 
+import { forgetAiAccess } from './ai-gate';
 import { sessionFromUrl } from './auth-url';
 import { supabase, supabaseConfigured } from './supabase';
 
@@ -36,6 +37,7 @@ export async function sendMagicLink(email: string) {
 }
 
 export async function signOut() {
+  forgetAiAccess();
   await supabase?.auth.signOut();
 }
 

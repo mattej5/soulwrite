@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { kindLabel } from '@/components/bible';
 import { MicButton } from '@/components/mic';
+import { useAiGate } from '@/lib/ai-gate';
 import { Button, ErrorBanner, IconButton, StateView, icons } from '@/components/ui';
 import { answerInterview, loadInterview, type CardSuggestion, type ChatMessage } from '@/lib/ai';
 import { templates, type CardKind } from '@/lib/templates';
@@ -27,6 +28,7 @@ export default function Interview() {
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const gate = useAiGate();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const projectId = project?.id;
 
@@ -64,7 +66,7 @@ export default function Interview() {
 
   async function send(answer: string) {
     const text = answer.trim();
-    if (!text || pending || !q || !project) return;
+    if (!text || pending || !q || !project || !gate.ok) return;
     setPending(text);
     setDraft('');
     setError(null);
@@ -152,6 +154,7 @@ export default function Interview() {
 
         {q && !done ? (
           <View style={styles.inputArea}>
+            {gate.reason ? <Text style={styles.sub}>{gate.reason}</Text> : null}
             {q.chips && !followUpUsed ? (
               <View style={styles.chips}>
                 {q.chips.map((c) => (
@@ -179,8 +182,8 @@ export default function Interview() {
                   }
                 }}
               />
-              <MicButton value={draft} onChange={setDraft} disabled={Boolean(pending)} />
-              <Button label="Send" kind="primary" disabled={!draft.trim() || Boolean(pending)} onPress={() => send(draft)} />
+              <MicButton value={draft} onChange={setDraft} disabled={Boolean(pending) || !gate.ok} />
+              <Button label="Send" kind="primary" disabled={!draft.trim() || Boolean(pending) || !gate.ok} onPress={() => send(draft)} />
             </View>
             <Button label="Skip this question" kind="plain" disabled={Boolean(pending)} onPress={advance} style={{ alignSelf: 'flex-start' }} />
           </View>

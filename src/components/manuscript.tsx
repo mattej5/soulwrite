@@ -1,3 +1,4 @@
+import * as Haptics from 'expo-haptics';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
@@ -98,7 +99,12 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
     setBusy(r.id);
     const ok = await (action === 'keep' ? keepRevision(r.id) : tossRevision(r.id));
     setBusy(null);
-    if (ok) onDecided(r, action);
+    if (!ok) return;
+    if (Platform.OS !== 'web') {
+      if (action === 'keep') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      else Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+    onDecided(r, action);
   }
 
   const label = (r: Revision) => {

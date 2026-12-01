@@ -76,6 +76,7 @@ Return JSON: {"proposed": [{"body": string}], "continuity_note": string}.`,
         proposed: out.proposed,
         continuityNote: out.continuity_note,
         check,
+        section: built.inSection,
       });
       return Response.json({ revision });
     } catch (e) {

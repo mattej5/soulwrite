@@ -7,6 +7,7 @@ import { BiblePanel, kindLabel } from '@/components/bible';
 import { ChatPanel } from '@/components/chat';
 import { Manuscript } from '@/components/manuscript';
 import { MicButton } from '@/components/mic';
+import { useAiGate } from '@/lib/ai-gate';
 import * as Clipboard from 'expo-clipboard';
 
 import { propose } from '@/lib/ai';
@@ -157,6 +158,7 @@ export default function Workspace() {
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       {error ? <ErrorBanner text={error} onClose={clearError} /> : null}
+      <OfflineBanner />
       <View style={styles.bar}>
         <IconButton icon={icons.back} label="Back to projects" onPress={() => router.navigate('/')} />
         <View style={{ flex: 1, minWidth: 0 }}>
@@ -336,6 +338,16 @@ export default function Workspace() {
   );
 }
 
+function OfflineBanner() {
+  const { offline, reason } = useAiGate();
+  if (!offline) return null;
+  return (
+    <Text style={styles.offline} accessibilityRole="alert">
+      {reason}
+    </Text>
+  );
+}
+
 type CheckChip = { key: 'dash' | 'banned'; label: string; count: number };
 
 function LengthBar({
@@ -421,9 +433,11 @@ type IntentBarProps = {
 
 function IntentBar({ count, blocked, busy, initialIntent, reason, onClear, onRewrite }: IntentBarProps) {
   const [intent, setIntent] = useState(initialIntent);
-  const ready = intent.trim().length > 0 && !blocked && !busy;
+  const gate = useAiGate();
+  const ready = intent.trim().length > 0 && !blocked && !busy && gate.ok;
   return (
     <View style={styles.intentBar}>
+      {gate.reason ? <Text style={styles.warn}>{gate.reason}</Text> : null}
       {reason ? (
         <Text style={styles.picked} numberOfLines={2}>
           <Text style={{ fontFamily: fonts.sansBold }}>Agent picked these</Text> · {reason}
@@ -609,6 +623,14 @@ function Skeleton() {
 }
 
 const styles = StyleSheet.create({
+  offline: {
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
+    backgroundColor: colors.deleteBg,
+    color: colors.deleteFg,
+    fontFamily: fonts.sansMedium,
+    fontSize: 14,
+  },
   lengthBar: {
     flexDirection: 'row',
     flexWrap: 'wrap',

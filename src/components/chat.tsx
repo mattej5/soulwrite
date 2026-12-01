@@ -3,6 +3,7 @@ import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, Text, Tex
 
 import { Icon, icons } from '@/components/ui';
 import { MicButton } from '@/components/mic';
+import { useAiGate } from '@/lib/ai-gate';
 import { loadChat, sendChat, type ChatMessage } from '@/lib/ai';
 import type { RangeSuggestion, Revision } from '@/lib/types';
 import { colors, fonts, minTouch, radius, space } from '@/lib/theme';
@@ -21,6 +22,8 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const gate = useAiGate();
+  const blocked = !gate.ok;
   const list = useRef<FlatList<ChatMessage>>(null);
 
   useEffect(() => {
@@ -35,7 +38,7 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
 
   async function send() {
     const message = draft.trim();
-    if (!message || pending) return;
+    if (!message || pending || blocked) return;
     setPending(message);
     setDraft('');
     setError(null);
@@ -109,9 +112,9 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
           )}
         />
       )}
-      {error ? (
+      {error || gate.reason ? (
         <Text style={styles.error} accessibilityRole="alert">
-          {error}
+          {gate.reason ?? error}
         </Text>
       ) : null}
       <View style={styles.inputRow}>
@@ -119,6 +122,7 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
           aria-label="Message"
           value={draft}
           onChangeText={setDraft}
+          editable={!blocked}
           placeholder={selectedIds.length ? `Ask about ${selectedIds.length} selected…` : 'Talk it out…'}
           placeholderTextColor={colors.muted}
           multiline
@@ -133,14 +137,14 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
             }
           }}
         />
-        <MicButton value={draft} onChange={setDraft} disabled={Boolean(pending)} />
+        <MicButton value={draft} onChange={setDraft} disabled={Boolean(pending) || blocked} />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Send"
-          accessibilityState={{ disabled: !draft.trim() || Boolean(pending) }}
-          disabled={!draft.trim() || Boolean(pending)}
+          accessibilityState={{ disabled: !draft.trim() || Boolean(pending) || blocked }}
+          disabled={!draft.trim() || Boolean(pending) || blocked}
           onPress={send}
-          style={({ pressed }) => [styles.send, (!draft.trim() || Boolean(pending)) && styles.sendOff, pressed && { opacity: 0.8 }]}>
+          style={({ pressed }) => [styles.send, (!draft.trim() || Boolean(pending) || blocked) && styles.sendOff, pressed && { opacity: 0.8 }]}>
           <Icon name={icons.send} size={20} color={colors.paper} />
         </Pressable>
       </View>

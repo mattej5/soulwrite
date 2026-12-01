@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { extractBible } from './ai';
 import { supabase } from './supabase';
 import type { CardKind } from './templates';
-import type { BibleCard, CardUpdate, Paragraph, Project, Revision, Section } from './types';
+import type { BibleCard, CardHistory, CardUpdate, Paragraph, Project, Revision, Section } from './types';
 
 const PAGE = 1000;
 const GAP = 1024;
@@ -121,6 +121,8 @@ type WorkspaceState = {
   dismissCardUpdate: (key: string) => void;
   // Cards changed by the last keeps; the bible shows them first with a ring for 60 seconds.
   freshCards: Set<string>;
+  loadCardHistory: () => Promise<CardHistory[]>;
+  restoreCard: (historyId: number) => Promise<boolean>;
 };
 
 const FRESH_MS = 60_000;
@@ -412,6 +414,29 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
     [guard, refreshSection, reloadCards, revisions, syncBible],
   );
 
+  const loadCardHistory = useCallback(async () => {
+    const { data, error } = await db()
+      .from('bible_history')
+      .select('id, card_id, action, before, after, origin, changed_at')
+      .eq('project_id', projectId)
+      .order('id', { ascending: false })
+      .limit(60);
+    if (error) throw error;
+    return data as CardHistory[];
+  }, [projectId]);
+
+  // restore_card puts back the card as it was before that change (or removes a card that change created).
+  const restoreCard = useCallback(
+    (historyId: number) =>
+      guard(async () => {
+        const { error } = await db().rpc('restore_card', { history_id: historyId });
+        if (error) throw error;
+        await reloadCards();
+        return true;
+      }, false),
+    [guard, reloadCards],
+  );
+
   const value: WorkspaceState = {
     project,
     sections,
@@ -441,6 +466,8 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
     cardUpdates,
     dismissCardUpdate: (key) => setCardUpdates((us) => us.filter((u) => u.key !== key)),
     freshCards,
+    loadCardHistory,
+    restoreCard,
   };
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

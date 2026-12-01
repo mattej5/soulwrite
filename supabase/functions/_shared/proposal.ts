@@ -4,6 +4,7 @@ import { z } from 'npm:zod@^3';
 import type { Para } from './context.ts';
 import { AiError, generate } from './gemini.ts';
 import { scan } from './scan.ts';
+import { smartQuotes, usesCurlyQuotes } from './typography.ts';
 
 export const MAX_RANGE = 20;
 
@@ -93,8 +94,12 @@ export async function saveRevision(
     proposed: { body: string }[];
     continuityNote: string;
     check: Check;
+    // The section's paragraphs, to match its quote style.
+    section: Para[];
   },
 ) {
+  const curly = usesCurlyQuotes(r.section.map((p) => p.body));
+  const proposed = curly ? r.proposed.map((p) => ({ body: smartQuotes(p.body) })) : r.proposed;
   const { data, error } = await db
     .from('revisions')
     .insert({
@@ -106,7 +111,7 @@ export async function saveRevision(
       insert_after: r.range.length ? null : r.insertAfter,
       base_versions: Object.fromEntries(r.range.map((p) => [p.id, p.version])),
       original: r.range.map((p) => ({ id: p.id, body: p.body, kind: p.kind })),
-      proposed: r.proposed,
+      proposed,
       continuity_note: r.continuityNote.trim() || null,
       bible_check: r.check,
     })

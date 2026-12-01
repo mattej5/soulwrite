@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { Button, Chip, Dialog, Field, Icon, icons } from '@/components/ui';
 import { templates, type CardKind } from '@/lib/templates';
 import { colors, fonts, minTouch, space } from '@/lib/theme';
-import type { BibleCard } from '@/lib/types';
+import type { BibleCard, CardHistory } from '@/lib/types';
 import { useWorkspace } from '@/lib/workspace';
 
 type Tab = 'all' | 'characters' | 'canon' | 'style' | 'threads';
@@ -49,7 +49,14 @@ type Draft = {
 };
 
 export function BiblePanel() {
-  const { project, sections, cards, addCard, updateCard, deleteCard, freshCards } = useWorkspace();
+  const { project, sections, cards, addCard, updateCard, deleteCard, freshCards, loadCardHistory, restoreCard } = useWorkspace();
+  const [history, setHistory] = useState<CardHistory[] | 'loading' | 'error' | null>(null);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const freshCount = freshCards.size;
+  // Updated cards sort first; bring them into view when they arrive.
+  useEffect(() => {
+    if (freshCount) scroll.current?.scrollTo({ y: 0, animated: true });
+  }, [freshCount]);
   const [showPaid, setShowPaid] = useState(false);
   const [tab, setTab] = useState<Tab>('all');
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -117,7 +124,7 @@ export function BiblePanel() {
         ))}
       </ScrollView>
 
-      <ScrollView contentContainerStyle={styles.list}>
+      <ScrollView ref={scroll} contentContainerStyle={styles.list}>
         {pending.map((c) => (
           <View key={c.id} style={[styles.card, styles.pending]}>
             <Text style={styles.pendingLabel}>Suggested · needs your OK</Text>
@@ -168,7 +175,56 @@ export function BiblePanel() {
           <Icon name={icons.add} size={18} color={colors.ink2} />
           <Text style={styles.addCardText}>Add card</Text>
         </Pressable>
+        <Button
+          label="History"
+          kind="plain"
+          onPress={() => {
+            setHistory('loading');
+            loadCardHistory()
+              .then(setHistory)
+              .catch(() => setHistory('error'));
+          }}
+          style={{ alignSelf: 'flex-start' }}
+        />
       </ScrollView>
+
+      <Dialog visible={history !== null} title="Bible history" onClose={() => setHistory(null)}>
+        {history === 'loading' ? <Text style={styles.empty}>Loading…</Text> : null}
+        {history === 'error' ? <Text style={styles.empty}>Could not load the history.</Text> : null}
+        {Array.isArray(history) ? (
+          <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: space.md }}>
+            {!history.length ? <Text style={styles.empty}>No changes yet.</Text> : null}
+            {history.map((h) => {
+              const shown = h.after ?? h.before;
+              // Undoing a create only makes sense while that card still exists.
+              const canRestore = h.action !== 'restore' && (h.before !== null || cards.some((c) => c.id === h.card_id));
+              return (
+                <View key={h.id} style={styles.historyRow}>
+                  <Text style={styles.kind}>
+                    {ACTION_LABEL[h.action]} · {h.origin === 'auto_from_prose' ? 'from kept prose' : h.origin === 'author' ? 'by you' : h.origin} ·{' '}
+                    {new Date(h.changed_at).toLocaleString()}
+                  </Text>
+                  <Text style={styles.body} numberOfLines={3}>
+                    {shown?.subject ? `${shown.subject}: ` : ''}
+                    {shown?.body}
+                  </Text>
+                  {canRestore ? (
+                    <Button
+                      label={h.before ? 'Restore the version before this' : 'Remove this card'}
+                      kind="plain"
+                      onPress={async () => {
+                        if (await restoreCard(h.id)) setHistory(await loadCardHistory().catch(() => 'error' as const));
+                      }}
+                      style={{ alignSelf: 'flex-start' }}
+                    />
+                  ) : null}
+                </View>
+              );
+            })}
+          </ScrollView>
+        ) : null}
+        <Button label="Close" onPress={() => setHistory(null)} />
+      </Dialog>
 
       <Dialog visible={Boolean(draft)} title={draft?.id ? 'Edit card' : 'New card'} onClose={close}>
         {draft && !confirmDelete ? (
@@ -243,6 +299,15 @@ export function BiblePanel() {
   );
 }
 
+const ACTION_LABEL: Record<CardHistory['action'], string> = {
+  create: 'Added',
+  update: 'Changed',
+  delete: 'Deleted',
+  restore: 'Restored',
+  approve: 'Approved',
+  dismiss: 'Dismissed',
+};
+
 const threadWhere = (c: BibleCard, sections: { id: string; label: string }[]) => {
   if (c.kind !== 'thread') return null;
   const label = (id: string | null) => sections.find((s) => s.id === id)?.label;
@@ -277,6 +342,7 @@ function CardBody({ card, type, where }: { card: BibleCard; type: string; where?
 }
 
 const styles = StyleSheet.create({
+  historyRow: { gap: space.xs, paddingBottom: space.md, borderBottomWidth: 1, borderBottomColor: colors.line },
   where: { fontFamily: fonts.sans, fontSize: 12, color: colors.muted },
   paidToggle: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 40, alignSelf: 'flex-start' },
   paidToggleText: { fontFamily: fonts.sansMedium, fontSize: 14, color: colors.muted },
