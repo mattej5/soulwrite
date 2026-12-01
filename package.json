@@ -45,7 +45,7 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "test:db": "node supabase/tests/migration.test.mjs supabase/migrations/0001_init.sql",
+    "test:db": "node supabase/tests/migration.test.mjs supabase/migrations/*.sql",
     "import:manuscript": "node scripts/import-manuscript.mjs"
   },
   "private": true

@@ -15,7 +15,7 @@ await db.exec(`
   insert into auth.users values ('${A}'), ('${B}');
   create role authenticated;
 `);
-await db.exec(readFileSync(process.argv[2], 'utf8'));
+for (const f of process.argv.slice(2)) await db.exec(readFileSync(f, 'utf8'));
 await db.exec(`
   grant usage on schema public, auth to authenticated;
   grant all on all tables in schema public to authenticated;
@@ -54,7 +54,7 @@ const staleRev = (await one(A, `insert into revisions (project_id, section_id, s
   values ($1, $2, 'anchor', array[$3]::uuid[], jsonb_build_object($3::text, 1), '[]', '[{"body":"x"}]') returning id`, [proj, sec, ids[3]])).id;
 await as(A, `update paragraphs set body = 'p4 edited' where id = $1`, [ids[3]]);
 ok((await one(A, `select version from paragraphs where id = $1`, [ids[3]])).version === 2, 'author edit bumps version');
-ok((await one(A, `select count(*)::int c from paragraph_history where paragraph_id = $1`, [ids[3]])).c === 1, 'author edit writes history');
+ok((await one(A, `select count(*)::int c from paragraph_history where paragraph_id = $1 and body_before is not null`, [ids[3]])).c === 1, 'author edit writes history');
 ok((await one(A, `select status from revisions where id = $1`, [staleRev])).status === 'stale', 'author edit stales pending proposal');
 
 // Keep: replace p2,p3 with three paragraphs
@@ -120,6 +120,21 @@ ok((await one(A, 'select keep_revision($1) r', [imgRev])).r.reason === 'image_in
 const g = '33333333-3333-3333-3333-333333333333';
 await as(A, `insert into sections (project_id, position, label, variant_group, variant_label, is_default_variant) values ($1, 10, 'Ch 10A', $2, 'Path A', true), ($1, 11, 'Ch 10B', $2, 'Path B', false)`, [proj, g]);
 ok((await one(A, `select count(*)::int c from sections where variant_group = $1`, [g])).c === 2, 'variant group stores alternatives');
+
+// Author inserts write history; deletes cascade without tripping history FKs
+const fresh = (await one(A, `insert into paragraphs (section_id, position, body) values ($1, 50000, 'typed') returning id`, [sec])).id;
+ok((await one(A, `select count(*)::int c from paragraph_history where paragraph_id = $1 and body_before is null`, [fresh])).c === 1, 'author insert writes history');
+const sec2 = (await one(A, `insert into sections (project_id, position, label) values ($1, 20, 'Ch 2') returning id`, [proj])).id;
+await as(A, `insert into paragraphs (section_id, position, body) values ($1, 1024, 'gone')`, [sec2]);
+let delErr = null;
+try { await as(A, `delete from sections where id = $1`, [sec2]); } catch (e) { delErr = e.message; }
+ok(!delErr, 'section delete with paragraphs: ' + (delErr ?? 'ok'));
+delErr = null;
+try { await as(A, `delete from bible_cards where project_id = $1`, [proj]); } catch (e) { delErr = e.message; }
+ok(!delErr, 'bible card delete: ' + (delErr ?? 'ok'));
+delErr = null;
+try { await as(A, `delete from projects where id = $1`, [proj]); } catch (e) { delErr = e.message; }
+ok(!delErr, 'project delete cascades: ' + (delErr ?? 'ok'));
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

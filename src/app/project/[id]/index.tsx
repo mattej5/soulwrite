@@ -1,25 +1,281 @@
-import { useLocalSearchParams } from 'expo-router';
-import { Text, useWindowDimensions } from 'react-native';
+import { router } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Placeholder } from '@/components/placeholder';
-import { breakpoints, colors, fonts } from '@/lib/theme';
+import { BiblePanel } from '@/components/bible';
+import { Manuscript } from '@/components/manuscript';
+import { Button, Chip, Dialog, ErrorBanner, Field, Toast } from '@/components/ui';
+import { templates } from '@/lib/templates';
+import { breakpoints, colors, fonts, radius, space } from '@/lib/theme';
+import type { Paragraph, Section } from '@/lib/types';
+import { useWorkspace } from '@/lib/workspace';
 
 export default function Workspace() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const ws = useWorkspace();
+  const { project, sections, loading, error, clearError } = ws;
   const { width } = useWindowDimensions();
-  const layout = width >= breakpoints.regular ? 'regular (side panel)' : 'compact (chat sheet)';
+  const regular = width >= breakpoints.regular;
+  const wide = width >= breakpoints.wide;
+
+  const [sectionId, setSectionId] = useState<string | null>(null);
+  const [panel, setPanel] = useState<'chat' | 'bible'>('bible');
+  const [picker, setPicker] = useState(false);
+  const [deleted, setDeleted] = useState<Paragraph | null>(null);
+
+  const clearDeleted = useCallback(() => setDeleted(null), []);
+  const current =
+    sections.find((s) => s.id === sectionId) ?? sections.find((s) => s.is_default_variant) ?? sections[0] ?? null;
+  const t = project ? templates[project.type] : null;
+  const openThreads = ws.cards.filter((c) => c.kind === 'thread' && c.status === 'active' && c.thread_state === 'open').length;
+  const pendingCards = ws.cards.filter((c) => c.status === 'pending').length;
+
+  if (loading || !project || !t) return <Skeleton />;
+
+  const manuscript = current ? (
+    <Manuscript key={current.id} sectionId={current.id} clickToEdit={regular} onDeleted={setDeleted} />
+  ) : null;
 
   return (
-    <Placeholder
-      title="Workspace"
-      spec="04-screens.md (Workspace), 05-interactions.md"
-      links={[
-        { label: 'Story bible', href: `/project/${id}/bible` },
-        { label: 'Discovery interview', href: `/project/${id}/interview` },
-      ]}>
-      <Text style={{ fontFamily: fonts.sans, fontSize: 15, color: colors.ink2 }}>
-        Project {id} · layout: {layout}
-      </Text>
-    </Placeholder>
+    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+      {error ? <ErrorBanner text={error} onClose={clearError} /> : null}
+      <View style={styles.bar}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back to projects" onPress={() => router.navigate('/')} style={styles.icon}>
+          <Text style={styles.iconText}>‹</Text>
+        </Pressable>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
+            {project.title}
+          </Text>
+          {!t.singleSection && current && !wide ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Choose section" onPress={() => setPicker(true)} style={styles.picker}>
+              <Text style={styles.pickerText} numberOfLines={1}>
+                {current.label} ▾
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+        {!regular ? (
+          <Pressable accessibilityRole="button" onPress={() => router.push(`/project/${project.id}/bible`)} style={styles.bibleButton}>
+            <Text style={styles.bibleText}>Bible</Text>
+            {pendingCards || (t.threads && openThreads) ? (
+              <Text style={styles.badge}>{pendingCards || openThreads}</Text>
+            ) : null}
+          </Pressable>
+        ) : null}
+      </View>
+
+      <KeyboardAvoidingView style={styles.body} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        {wide && !t.singleSection ? (
+          <SectionList sections={sections} currentId={current?.id ?? null} onPick={setSectionId} onManage={() => setPicker(true)} />
+        ) : null}
+        <View style={styles.page}>{manuscript}</View>
+        {regular ? (
+          <View style={styles.panel}>
+            <View style={styles.panelTabs}>
+              <Chip label="Chat" selected={panel === 'chat'} onPress={() => setPanel('chat')} />
+              <Chip label={pendingCards ? `Bible (${pendingCards})` : 'Bible'} selected={panel === 'bible'} onPress={() => setPanel('bible')} />
+            </View>
+            {panel === 'bible' ? <BiblePanel /> : <Text style={styles.chatOff}>Chat isn’t connected yet.</Text>}
+          </View>
+        ) : null}
+      </KeyboardAvoidingView>
+
+      {deleted ? (
+        <Toast
+          text="Paragraph deleted."
+          action="Undo"
+          onAction={() => {
+            ws.restoreParagraph(deleted);
+            setDeleted(null);
+          }}
+          onDone={clearDeleted}
+        />
+      ) : null}
+
+      <SectionDialog
+        visible={picker}
+        onClose={() => setPicker(false)}
+        sections={sections}
+        current={current}
+        unit={t.sectionLabel}
+        onPick={(id) => {
+          setSectionId(id);
+          setPicker(false);
+        }}
+      />
+    </SafeAreaView>
   );
 }
+
+function SectionList({ sections, currentId, onPick, onManage }: { sections: Section[]; currentId: string | null; onPick: (id: string) => void; onManage: () => void }) {
+  return (
+    <ScrollView style={styles.chapters} contentContainerStyle={{ padding: space.md, gap: space.xs }}>
+      {sections.map((s) => (
+        <Pressable
+          key={s.id}
+          accessibilityRole="button"
+          accessibilityState={{ selected: s.id === currentId }}
+          onPress={() => onPick(s.id)}
+          style={[styles.chapter, s.id === currentId && styles.chapterOn]}>
+          <Text style={[styles.chapterText, s.id === currentId && styles.chapterTextOn]} numberOfLines={2}>
+            {s.label}
+          </Text>
+        </Pressable>
+      ))}
+      <Button label="Manage" kind="plain" onPress={onManage} />
+    </ScrollView>
+  );
+}
+
+type SectionDialogProps = {
+  visible: boolean;
+  onClose: () => void;
+  sections: Section[];
+  current: Section | null;
+  unit: string;
+  onPick: (id: string) => void;
+};
+
+function SectionDialog({ visible, onClose, sections, current, unit, onPick }: SectionDialogProps) {
+  const { addSection, renameSection, deleteSection } = useWorkspace();
+  const [mode, setMode] = useState<'list' | 'add' | 'rename' | 'delete'>('list');
+  const [label, setLabel] = useState('');
+  const close = () => {
+    setMode('list');
+    onClose();
+  };
+
+  return (
+    <Dialog
+      visible={visible}
+      title={mode === 'add' ? `New ${unit.toLowerCase()}` : mode === 'rename' ? `Rename ${unit.toLowerCase()}` : mode === 'delete' ? `Delete "${current?.label}"?` : `${unit}s`}
+      onClose={close}>
+      {mode === 'list' ? (
+        <>
+          <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: space.xs }}>
+            {sections.map((s) => (
+              <Pressable key={s.id} accessibilityRole="button" onPress={() => onPick(s.id)} style={[styles.chapter, s.id === current?.id && styles.chapterOn]}>
+                <Text style={[styles.chapterText, s.id === current?.id && styles.chapterTextOn]}>{s.label}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+          <Button
+            label={`Add ${unit.toLowerCase()}`}
+            onPress={() => {
+              setLabel(`${unit} ${sections.length + 1}`);
+              setMode('add');
+            }}
+          />
+          {current ? (
+            <View style={{ flexDirection: 'row', gap: space.sm }}>
+              <Button
+                label="Rename"
+                style={{ flex: 1 }}
+                onPress={() => {
+                  setLabel(current.label);
+                  setMode('rename');
+                }}
+              />
+              <Button label="Delete" style={{ flex: 1 }} disabled={sections.length < 2} onPress={() => setMode('delete')} />
+            </View>
+          ) : null}
+        </>
+      ) : mode === 'delete' ? (
+        <>
+          <Text style={styles.warn}>Its paragraphs are deleted with it. This can’t be undone.</Text>
+          <Button
+            label={`Delete ${unit.toLowerCase()}`}
+            kind="danger"
+            onPress={() => {
+              if (current) deleteSection(current.id);
+              close();
+            }}
+          />
+          <Button label="Cancel" onPress={() => setMode('list')} />
+        </>
+      ) : (
+        <>
+          <Field label="Label" value={label} onChangeText={setLabel} autoFocus maxLength={200} />
+          <Button
+            label="Save"
+            kind="primary"
+            disabled={!label.trim()}
+            onPress={async () => {
+              if (mode === 'add') {
+                const s = await addSection(label);
+                if (s) onPick(s.id);
+              } else if (current) {
+                await renameSection(current.id, label);
+              }
+              close();
+            }}
+          />
+        </>
+      )}
+    </Dialog>
+  );
+}
+
+function Skeleton() {
+  return (
+    <SafeAreaView style={[styles.safe, { padding: space.xl, gap: space.md }]} accessibilityLabel="Loading">
+      {[0.5, 1, 0.92, 0.97, 0.6, 1, 0.88].map((w, i) => (
+        <View key={i} style={[styles.skeleton, { width: `${w * 100}%`, maxWidth: 680 }, i === 0 && { height: 28, marginBottom: space.lg }]} />
+      ))}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.paper },
+  bar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  icon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  iconText: { fontSize: 30, color: colors.ink, marginTop: -4 },
+  title: { fontFamily: fonts.serifBold, fontSize: 18, color: colors.ink },
+  picker: { minHeight: 28, justifyContent: 'center', alignSelf: 'flex-start' },
+  pickerText: { fontFamily: fonts.sansMedium, fontSize: 14, color: colors.accent },
+  bibleButton: {
+    minHeight: 44,
+    paddingHorizontal: space.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    borderRadius: radius.control,
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+  },
+  bibleText: { fontFamily: fonts.sansMedium, fontSize: 15, color: colors.ink },
+  badge: {
+    minWidth: 20,
+    paddingHorizontal: 6,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: colors.accent,
+    color: colors.surface,
+    fontFamily: fonts.sansBold,
+    fontSize: 12,
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  body: { flex: 1, flexDirection: 'row' },
+  page: { flex: 1, maxWidth: 760, width: '100%', alignSelf: 'stretch', marginHorizontal: 'auto' },
+  panel: { width: 380, borderLeftWidth: 1, borderLeftColor: colors.line, backgroundColor: colors.paper },
+  panelTabs: { flexDirection: 'row', gap: space.sm, padding: space.lg, paddingBottom: 0 },
+  chatOff: { padding: space.lg, fontFamily: fonts.sans, fontSize: 15, color: colors.muted },
+  chapters: { width: 220, flexGrow: 0, borderRightWidth: 1, borderRightColor: colors.line },
+  chapter: { minHeight: 40, justifyContent: 'center', paddingHorizontal: space.md, borderRadius: radius.control },
+  chapterOn: { backgroundColor: colors.sunk },
+  chapterText: { fontFamily: fonts.sans, fontSize: 14, color: colors.ink2 },
+  chapterTextOn: { fontFamily: fonts.sansBold, color: colors.ink },
+  warn: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 21, color: colors.ink2 },
+  skeleton: { height: 16, borderRadius: 8, backgroundColor: colors.sunk },
+});

@@ -1,0 +1,333 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+
+import { supabase } from './supabase';
+import type { CardKind } from './templates';
+import type { BibleCard, Paragraph, Project, Section } from './types';
+
+const PAGE = 1000;
+const GAP = 1024;
+
+function db() {
+  if (!supabase) throw new Error('Supabase is not configured.');
+  return supabase;
+}
+
+async function fetchParagraphs(sectionIds: string[]): Promise<Paragraph[]> {
+  if (!sectionIds.length) return [];
+  const rows: Paragraph[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await db()
+      .from('paragraphs')
+      .select('id, section_id, position, kind, body, version, updated_at')
+      .in('section_id', sectionIds)
+      .order('section_id')
+      .order('position')
+      .range(from, from + PAGE - 1);
+    if (error) throw error;
+    rows.push(...(data as Paragraph[]));
+    if (data.length < PAGE) return rows;
+  }
+}
+
+type Loaded = { project: Project; sections: Section[]; cards: BibleCard[]; paragraphs: Paragraph[] };
+
+async function loadProject(projectId: string): Promise<Loaded | { error: string }> {
+  try {
+    const [p, s, c] = await Promise.all([
+      db().from('projects').select('*').eq('id', projectId).single(),
+      db().from('sections').select('*').eq('project_id', projectId).order('position'),
+      db().from('bible_cards').select('*').eq('project_id', projectId).order('created_at'),
+    ]);
+    for (const r of [p, s, c]) if (r.error) throw r.error;
+    const sections = s.data as Section[];
+    return {
+      project: p.data as Project,
+      sections,
+      cards: c.data as BibleCard[],
+      paragraphs: await fetchParagraphs(sections.map((x) => x.id)),
+    };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : 'Could not load the project.' };
+  }
+}
+
+// Prose paragraphs are numbered across the project in section order. Alternative sections
+// (a variant group) each start from the same number; numbering continues after the default one.
+export function displayNumbers(sections: Section[], bySection: Map<string, Paragraph[]>) {
+  const numbers = new Map<string, number>();
+  let n = 0;
+  const groupStart = new Map<string, number>();
+  const groupEnd = new Map<string, number>();
+  for (const s of sections) {
+    let start = n;
+    if (s.variant_group) {
+      if (!groupStart.has(s.variant_group)) groupStart.set(s.variant_group, n);
+      start = groupStart.get(s.variant_group)!;
+    }
+    let k = start;
+    for (const p of bySection.get(s.id) ?? []) {
+      if (p.kind === 'prose') numbers.set(p.id, ++k);
+    }
+    if (s.variant_group) {
+      if (s.is_default_variant) groupEnd.set(s.variant_group, k);
+      n = groupEnd.get(s.variant_group) ?? Math.max(n, k);
+    } else {
+      n = k;
+    }
+  }
+  return numbers;
+}
+
+export type NewCard = {
+  kind: CardKind;
+  subject: string | null;
+  body: string;
+  author_owned: boolean;
+  thread_state?: 'open' | 'paid_off' | null;
+};
+
+type WorkspaceState = {
+  project: Project | null;
+  sections: Section[];
+  bySection: Map<string, Paragraph[]>;
+  numbers: Map<string, number>;
+  cards: BibleCard[];
+  loading: boolean;
+  error: string | null;
+  clearError: () => void;
+  reload: () => Promise<void>;
+  saveParagraph: (id: string, body: string) => Promise<void>;
+  insertParagraphs: (sectionId: string, afterId: string | null, bodies: string[]) => Promise<Paragraph[]>;
+  deleteParagraph: (id: string) => Promise<Paragraph | null>;
+  restoreParagraph: (p: Paragraph) => Promise<void>;
+  addSection: (label: string) => Promise<Section | null>;
+  renameSection: (id: string, label: string) => Promise<void>;
+  deleteSection: (id: string) => Promise<void>;
+  addCard: (card: NewCard) => Promise<void>;
+  updateCard: (id: string, patch: Partial<BibleCard>) => Promise<void>;
+  deleteCard: (id: string) => Promise<void>;
+};
+
+const Ctx = createContext<WorkspaceState | null>(null);
+
+export function useWorkspace() {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('useWorkspace outside WorkspaceProvider');
+  return v;
+}
+
+export function WorkspaceProvider({ projectId, children }: { projectId: string; children: ReactNode }) {
+  const [project, setProject] = useState<Project | null>(null);
+  const [sections, setSections] = useState<Section[]>([]);
+  const [paragraphs, setParagraphs] = useState<Paragraph[]>([]);
+  const [cards, setCards] = useState<BibleCard[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const apply = useCallback((r: Loaded | { error: string }) => {
+    if ('error' in r) setError(r.error);
+    else {
+      setProject(r.project);
+      setSections(r.sections);
+      setCards(r.cards);
+      setParagraphs(r.paragraphs);
+    }
+    setLoading(false);
+  }, []);
+
+  const reload = useCallback(() => loadProject(projectId).then(apply), [projectId, apply]);
+
+  useEffect(() => {
+    let live = true;
+    loadProject(projectId).then((r) => live && apply(r));
+    return () => {
+      live = false;
+    };
+  }, [projectId, apply]);
+
+  const bySection = useMemo(() => {
+    const m = new Map<string, Paragraph[]>();
+    for (const p of paragraphs) m.set(p.section_id, [...(m.get(p.section_id) ?? []), p]);
+    for (const list of m.values()) list.sort((a, b) => a.position - b.position);
+    return m;
+  }, [paragraphs]);
+
+  const numbers = useMemo(() => displayNumbers(sections, bySection), [sections, bySection]);
+
+  // Writes go to the database first; on failure the error shows and local state reloads.
+  const guard = useCallback(
+    async <T,>(fn: () => Promise<T>, fallback: T): Promise<T> => {
+      try {
+        return await fn();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Could not save.');
+        await reload();
+        return fallback;
+      }
+    },
+    [reload],
+  );
+
+  const saveParagraph = useCallback(
+    (id: string, body: string) =>
+      guard(async () => {
+        setParagraphs((ps) => ps.map((p) => (p.id === id && p.body !== body ? { ...p, body, version: p.version + 1 } : p)));
+        const { error } = await db().from('paragraphs').update({ body }).eq('id', id);
+        if (error) throw error;
+      }, undefined),
+    [guard],
+  );
+
+  const insertParagraphs = useCallback(
+    (sectionId: string, afterId: string | null, bodies: string[]) =>
+      guard(async () => {
+        let list = bySection.get(sectionId) ?? [];
+        const idx = afterId ? list.findIndex((p) => p.id === afterId) : -1;
+        const n = bodies.length;
+        if (idx >= 0 && list[idx + 1] && (list[idx + 1].position - list[idx].position) / (n + 1) < 1e-6) {
+          const { error } = await db().rpc('renumber_section', { s: sectionId });
+          if (error) throw error;
+          list = list.map((p, i) => ({ ...p, position: (i + 1) * GAP }));
+          const renumbered = list;
+          setParagraphs((ps) => [...ps.filter((p) => p.section_id !== sectionId), ...renumbered]);
+        }
+        const lo = idx >= 0 ? list[idx].position : null;
+        const hi = list[idx + 1]?.position ?? null;
+        const at = (i: number) =>
+          lo === null && hi === null ? GAP * (i + 1)
+          : lo === null ? hi! - GAP * (n - i)
+          : hi === null ? lo + GAP * (i + 1)
+          : lo + ((hi - lo) * (i + 1)) / (n + 1);
+        const rows = bodies.map((body, i) => ({ section_id: sectionId, position: at(i), body }));
+        const { data, error } = await db()
+          .from('paragraphs')
+          .insert(rows)
+          .select('id, section_id, position, kind, body, version, updated_at');
+        if (error) throw error;
+        setParagraphs((ps) => [...ps, ...(data as Paragraph[])]);
+        return data as Paragraph[];
+      }, []),
+    [bySection, guard],
+  );
+
+  const deleteParagraph = useCallback(
+    (id: string) =>
+      guard(async () => {
+        const gone = paragraphs.find((p) => p.id === id) ?? null;
+        setParagraphs((ps) => ps.filter((p) => p.id !== id));
+        const { error } = await db().from('paragraphs').delete().eq('id', id);
+        if (error) throw error;
+        return gone;
+      }, null),
+    [guard, paragraphs],
+  );
+
+  const restoreParagraph = useCallback(
+    (p: Paragraph) =>
+      guard(async () => {
+        const { data, error } = await db()
+          .from('paragraphs')
+          .insert({ id: p.id, section_id: p.section_id, position: p.position, kind: p.kind, body: p.body })
+          .select('id, section_id, position, kind, body, version, updated_at')
+          .single();
+        if (error) throw error;
+        setParagraphs((ps) => [...ps, data as Paragraph]);
+      }, undefined),
+    [guard],
+  );
+
+  const addSection = useCallback(
+    (label: string) =>
+      guard(async () => {
+        const position = Math.max(0, ...sections.map((s) => s.position)) + 1;
+        const { data, error } = await db()
+          .from('sections')
+          .insert({ project_id: projectId, position, label: label.trim() })
+          .select('*')
+          .single();
+        if (error) throw error;
+        setSections((ss) => [...ss, data as Section]);
+        return data as Section;
+      }, null),
+    [guard, projectId, sections],
+  );
+
+  const renameSection = useCallback(
+    (id: string, label: string) =>
+      guard(async () => {
+        setSections((ss) => ss.map((s) => (s.id === id ? { ...s, label: label.trim() } : s)));
+        const { error } = await db().from('sections').update({ label: label.trim() }).eq('id', id);
+        if (error) throw error;
+      }, undefined),
+    [guard],
+  );
+
+  const deleteSection = useCallback(
+    (id: string) =>
+      guard(async () => {
+        setSections((ss) => ss.filter((s) => s.id !== id));
+        setParagraphs((ps) => ps.filter((p) => p.section_id !== id));
+        const { error } = await db().from('sections').delete().eq('id', id);
+        if (error) throw error;
+      }, undefined),
+    [guard],
+  );
+
+  const addCard = useCallback(
+    (card: NewCard) =>
+      guard(async () => {
+        const { data, error } = await db()
+          .from('bible_cards')
+          .insert({ ...card, project_id: projectId, origin: 'author' })
+          .select('*')
+          .single();
+        if (error) throw error;
+        setCards((cs) => [...cs, data as BibleCard]);
+      }, undefined),
+    [guard, projectId],
+  );
+
+  const updateCard = useCallback(
+    (id: string, patch: Partial<BibleCard>) =>
+      guard(async () => {
+        const { data, error } = await db().from('bible_cards').update(patch).eq('id', id).select('*').single();
+        if (error) throw error;
+        setCards((cs) => cs.map((c) => (c.id === id ? (data as BibleCard) : c)));
+      }, undefined),
+    [guard],
+  );
+
+  const deleteCard = useCallback(
+    (id: string) =>
+      guard(async () => {
+        setCards((cs) => cs.filter((c) => c.id !== id));
+        const { error } = await db().from('bible_cards').delete().eq('id', id);
+        if (error) throw error;
+      }, undefined),
+    [guard],
+  );
+
+  const value: WorkspaceState = {
+    project,
+    sections,
+    bySection,
+    numbers,
+    cards,
+    loading,
+    error,
+    clearError: () => setError(null),
+    reload,
+    saveParagraph,
+    insertParagraphs,
+    deleteParagraph,
+    restoreParagraph,
+    addSection,
+    renameSection,
+    deleteSection,
+    addCard,
+    updateCard,
+    deleteCard,
+  };
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}

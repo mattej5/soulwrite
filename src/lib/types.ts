@@ -1,0 +1,54 @@
+import type { CardKind, ProjectType } from './templates';
+
+export type Project = {
+  id: string;
+  type: ProjectType;
+  title: string;
+  canon_fidelity: string | null;
+  length_target: number | null;
+  length_unit: 'words' | 'characters' | null;
+  interview: { step: number; skipped: boolean };
+  created_at: string;
+  updated_at: string;
+};
+
+export type Section = {
+  id: string;
+  project_id: string;
+  position: number;
+  label: string;
+  variant_group: string | null;
+  variant_label: string | null;
+  is_default_variant: boolean;
+};
+
+export type ParagraphKind = 'prose' | 'break' | 'note' | 'image';
+
+export type Paragraph = {
+  id: string;
+  section_id: string;
+  position: number;
+  kind: ParagraphKind;
+  body: string;
+  version: number;
+  updated_at: string;
+};
+
+export type CardStatus = 'active' | 'pending' | 'dismissed' | 'archived';
+export type CardOrigin = 'author' | 'interview' | 'auto_from_prose' | 'chat_suggestion';
+
+export type BibleCard = {
+  id: string;
+  project_id: string;
+  kind: CardKind;
+  subject: string | null;
+  body: string;
+  author_owned: boolean;
+  status: CardStatus;
+  origin: CardOrigin;
+  thread_state: 'open' | 'paid_off' | null;
+  planted_section_id: string | null;
+  paid_section_id: string | null;
+  created_at: string;
+  updated_at: string;
+};
