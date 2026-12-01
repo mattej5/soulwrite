@@ -67,6 +67,11 @@ export default function Workspace() {
     const idx = list.map((p, i) => (selected.includes(p.id) ? i : -1)).filter((i) => i >= 0);
     return idx.length ? list.slice(Math.min(...idx), Math.max(...idx) + 1) : [];
   }, [current, ws.bySection, selected]);
+  // Paragraphs deleted after being selected drop out, so the intent bar never offers to rewrite 0 paragraphs.
+  const liveSelected = useMemo(() => {
+    const ids = new Set((current ? (ws.bySection.get(current.id) ?? []) : []).map((p) => p.id));
+    return selected.filter((id) => ids.has(id));
+  }, [current, ws.bySection, selected]);
   const spanHasNonProse = span.some((p) => p.kind !== 'prose');
 
   const clearSelection = useCallback(() => {
@@ -95,13 +100,13 @@ export default function Workspace() {
 
   // Escape on web cancels the selection or the glow; the chat message stays.
   useEffect(() => {
-    if (Platform.OS !== 'web' || !selected.length) return;
+    if (Platform.OS !== 'web' || !liveSelected.length) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') clearSelection();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selected.length, clearSelection]);
+  }, [liveSelected.length, clearSelection]);
 
   const toggle = useCallback((id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id])), []);
 
@@ -223,13 +228,13 @@ export default function Workspace() {
       sectionId={current.id}
       clickToEdit={regular}
       onDeleted={(p) => setToast({ text: 'Paragraph deleted.', action: 'Undo', onAction: () => ws.restoreParagraph(p) })}
-      selected={selected}
+      selected={liveSelected}
       onToggle={toggle}
       focusRevisionId={focusRev}
       focusParagraphId={focusPara}
       highlight={highlight}
       hook={shortPost ? { id: hookId, mode: hookMode, count: hookCount, over: Boolean(platform.cutoff && hookText.length > platform.cutoff), onWriteOwn: writeOwnHook } : undefined}
-      glow={Boolean(suggestion && selected.length)}
+      glow={Boolean(suggestion && liveSelected.length)}
       onDecided={(r, action) =>
         setToast({
           text: action === 'keep' ? 'Proposal kept.' : 'Proposal tossed.',
@@ -314,7 +319,7 @@ export default function Workspace() {
         ) : null}
         <View style={styles.page}>
           {manuscript}
-          {selected.length ? (
+          {liveSelected.length ? (
             <IntentBar
               key={suggestion?.key ?? 'anchor'}
               count={span.length}
@@ -350,7 +355,7 @@ export default function Workspace() {
         ) : null}
       </KeyboardAvoidingView>
 
-      {!regular && current && !selected.length ? (
+      {!regular && current && !liveSelected.length ? (
         <View style={styles.peek}>
           <View style={styles.handle} />
           <Pressable accessibilityRole="button" accessibilityLabel="Talk it out" onPress={() => setChatOpen(true)} style={styles.talkBar}>
@@ -388,7 +393,7 @@ export default function Workspace() {
         </SafeAreaView>
       </Modal>
 
-      {writing && !selected.length ? (
+      {writing && !liveSelected.length ? (
         <View style={styles.writing} accessibilityLiveRegion="polite">
           <ActivityIndicator size="small" color={colors.paper} />
           <Text style={styles.writingText}>Writing a proposal…</Text>

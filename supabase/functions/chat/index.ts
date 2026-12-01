@@ -123,7 +123,7 @@ Rewrites: if the author asks for changed prose, set make_proposal and draft it. 
 
 Vague feedback ("not digging how this scene ends") with nothing marked (target): don't draft. Put the paragraphs you think they mean in range_suggestion with a short reason, and ask what they want instead.
 
-New prose from scratch (a new scene, ${sectionEmpty ? 'this empty section, ' : ''}a first draft): first fill the brief from the bible, the interview and the chat so far.
+${sectionEmpty ? 'This section is empty: the author is starting it from zero. Ignore drafts of it earlier in the chat; they were deleted.\n\n' : ''}New prose from scratch (a new scene, ${sectionEmpty ? 'this empty section, ' : ''}a first draft): first fill the brief from the bible, the interview and the chat so far.
 - If any part of the brief is missing and the author has not said to just draft, do not draft. Ask about one missing part, one question, in the reply. Never send a form.
 - When the brief is complete (or the author says "just draft it"), say so in one line and draft. Place it with at_start for an empty section or the start, or insert_after for a spot. There is no length limit: write what the scene needs.
 - If you drafted with gaps because the author said to, list the gaps in the continuity note.
@@ -150,7 +150,11 @@ Return JSON matching the schema.`;
 export default {
   fetch: withSupabase({ auth: 'user' }, async (req, ctx) => {
     const parsed = Input.safeParse(await req.json().catch(() => null));
-    if (!parsed.success) return Response.json({ error: 'bad_input' }, { status: 400 });
+    if (!parsed.success) {
+      const issues = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
+      console.error('chat bad_input', issues.join('; '));
+      return Response.json({ error: 'bad_input', issues }, { status: 400 });
+    }
     const { project_id, section_id, message, selected_ids, mode, hook_id, platform, cutoff } = parsed.data;
     const db = ctx.supabase;
 

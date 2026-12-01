@@ -19,6 +19,7 @@ const MESSAGES: Record<string, string> = {
   model_error: 'The model did not answer. Try again.',
   bad_model_output: 'The answer came back in a form the app could not read. Try again.',
   stale: 'That text changed. Select it again.',
+  bad_input: 'The app sent a request the server could not read. This is a bug, not your message.',
   range_not_prose: 'Only prose paragraphs can be rewritten. Leave scene breaks and notes out of the selection.',
 };
 
