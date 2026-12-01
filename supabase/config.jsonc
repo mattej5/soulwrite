@@ -501,6 +501,12 @@
       "verify_jwt": false,
       "import_map": "./functions/chat/deno.json",
       "entrypoint": "./functions/chat/index.ts"
+    },
+    "propose": {
+      "enabled": true,
+      "verify_jwt": false,
+      "import_map": "./functions/propose/deno.json",
+      "entrypoint": "./functions/propose/index.ts"
     }
   }
 }

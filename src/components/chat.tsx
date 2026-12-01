@@ -3,11 +3,18 @@ import { ActivityIndicator, FlatList, Platform, StyleSheet, Text, TextInput, Vie
 
 import { Button } from '@/components/ui';
 import { loadChat, sendChat, type ChatMessage } from '@/lib/ai';
+import type { Revision } from '@/lib/types';
 import { colors, fonts, radius, space } from '@/lib/theme';
 
-type Props = { projectId: string; sectionId: string; autoFocus?: boolean };
+type Props = {
+  projectId: string;
+  sectionId: string;
+  autoFocus?: boolean;
+  selectedIds: string[];
+  onRevision: (r: Revision) => void;
+};
 
-export function ChatPanel({ projectId, sectionId, autoFocus }: Props) {
+export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevision }: Props) {
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState<string | null>(null);
@@ -31,8 +38,14 @@ export function ChatPanel({ projectId, sectionId, autoFocus }: Props) {
     setDraft('');
     setError(null);
     try {
-      const added = await sendChat({ project_id: projectId, section_id: sectionId, message });
+      const { messages: added, revision } = await sendChat({
+        project_id: projectId,
+        section_id: sectionId,
+        message,
+        selected_ids: selectedIds.length ? selectedIds : undefined,
+      });
       setMessages((m) => [...(m ?? []), ...added]);
+      if (revision) onRevision(revision);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not send.');
       setDraft(message);
@@ -66,6 +79,12 @@ export function ChatPanel({ projectId, sectionId, autoFocus }: Props) {
               <Text style={[styles.text, item.role === 'user' && styles.userText]} selectable>
                 {item.body}
               </Text>
+              {item.meta.revision_id ? <Text style={styles.meta}>Proposal in the manuscript</Text> : null}
+              {Array.isArray(item.meta.selected_ids) && item.meta.selected_ids.length ? (
+                <Text style={[styles.meta, styles.userMeta]}>
+                  {item.meta.selected_ids.length === 1 ? 'About 1 selected paragraph' : `About ${item.meta.selected_ids.length} selected paragraphs`}
+                </Text>
+              ) : null}
             </View>
           )}
         />
@@ -80,7 +99,7 @@ export function ChatPanel({ projectId, sectionId, autoFocus }: Props) {
           aria-label="Message"
           value={draft}
           onChangeText={setDraft}
-          placeholder="Talk it out…"
+          placeholder={selectedIds.length ? `Ask about ${selectedIds.length} selected…` : 'Talk it out…'}
           placeholderTextColor={colors.muted}
           multiline
           autoFocus={autoFocus}
@@ -108,6 +127,8 @@ const styles = StyleSheet.create({
   assistant: { alignSelf: 'flex-start', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line },
   text: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 22, color: colors.ink },
   userText: { color: colors.paper },
+  meta: { marginTop: space.xs, fontFamily: fonts.sansMedium, fontSize: 12, color: colors.accent },
+  userMeta: { color: colors.glowRing },
   thinking: { fontFamily: fonts.sans, fontSize: 14, color: colors.muted, marginTop: space.sm },
   error: { fontFamily: fonts.sans, fontSize: 14, color: colors.deleteFg, paddingHorizontal: space.lg },
   inputRow: {

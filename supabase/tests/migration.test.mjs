@@ -57,6 +57,7 @@ await as(A, `update paragraphs set body = 'p4 edited' where id = $1`, [ids[3]]);
 ok((await one(A, `select version from paragraphs where id = $1`, [ids[3]])).version === 2, 'author edit bumps version');
 ok((await one(A, `select count(*)::int c from paragraph_history where paragraph_id = $1 and body_before is not null`, [ids[3]])).c === 1, 'author edit writes history');
 ok((await one(A, `select status from revisions where id = $1`, [staleRev])).status === 'stale', 'author edit stales pending proposal');
+ok((await one(A, 'select toss_revision($1) r', [staleRev])).r.ok === true, 'stale proposal can be tossed');
 
 // Keep: replace p2,p3 with three paragraphs
 const rev = (await one(A, `insert into revisions (project_id, section_id, source, intent, range_ids, base_versions, original, proposed)

@@ -1,15 +1,16 @@
 import { router } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useCallback, useMemo, useState } from 'react';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BiblePanel } from '@/components/bible';
 import { ChatPanel } from '@/components/chat';
 import { Manuscript } from '@/components/manuscript';
+import { propose } from '@/lib/ai';
 import { Button, Chip, Dialog, ErrorBanner, Field, Toast } from '@/components/ui';
 import { templates } from '@/lib/templates';
 import { breakpoints, colors, fonts, radius, space } from '@/lib/theme';
-import type { Paragraph, Section } from '@/lib/types';
+import type { Revision, Section } from '@/lib/types';
 import { useWorkspace } from '@/lib/workspace';
 
 export default function Workspace() {
@@ -23,11 +24,48 @@ export default function Workspace() {
   const [panel, setPanel] = useState<'chat' | 'bible'>('chat');
   const [picker, setPicker] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
-  const [deleted, setDeleted] = useState<Paragraph | null>(null);
+  const [toast, setToast] = useState<{ text: string; action?: string; onAction?: () => void } | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [focusRev, setFocusRev] = useState<string | null>(null);
+  const [writing, setWriting] = useState(false);
 
-  const clearDeleted = useCallback(() => setDeleted(null), []);
+  const clearToast = useCallback(() => setToast(null), []);
   const current =
     sections.find((s) => s.id === sectionId) ?? sections.find((s) => s.is_default_variant) ?? sections[0] ?? null;
+
+  // A selection is the span from the first to the last picked paragraph, prose only.
+  const span = useMemo(() => {
+    const list = current ? (ws.bySection.get(current.id) ?? []) : [];
+    const idx = list.map((p, i) => (selected.includes(p.id) ? i : -1)).filter((i) => i >= 0);
+    return idx.length ? list.slice(Math.min(...idx), Math.max(...idx) + 1) : [];
+  }, [current, ws.bySection, selected]);
+  const spanHasNonProse = span.some((p) => p.kind !== 'prose');
+
+  const toggle = useCallback((id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id])), []);
+
+  const arrived = useCallback(
+    (r: Revision) => {
+      ws.addRevision(r);
+      setSelected([]);
+      setChatOpen(false);
+      setFocusRev(r.id);
+    },
+    [ws],
+  );
+
+  async function rewrite(rangeIds: string[], insertAfter: string | null, intent: string, replaces?: Revision) {
+    if (!project || !current || writing) return;
+    setWriting(true);
+    try {
+      const r = await propose({ project_id: project.id, section_id: current.id, range_ids: rangeIds, insert_after: insertAfter, intent });
+      if (replaces) await ws.tossRevision(replaces.id);
+      arrived(r);
+    } catch (e) {
+      setToast({ text: e instanceof Error ? e.message : 'Could not write the proposal.' });
+    } finally {
+      setWriting(false);
+    }
+  }
   const t = project ? templates[project.type] : null;
   const openThreads = ws.cards.filter((c) => c.kind === 'thread' && c.status === 'active' && c.thread_state === 'open').length;
   const pendingCards = ws.cards.filter((c) => c.status === 'pending').length;
@@ -35,7 +73,26 @@ export default function Workspace() {
   if (loading || !project || !t) return <Skeleton />;
 
   const manuscript = current ? (
-    <Manuscript key={current.id} sectionId={current.id} clickToEdit={regular} onDeleted={setDeleted} />
+    <Manuscript
+      key={current.id}
+      sectionId={current.id}
+      clickToEdit={regular}
+      onDeleted={(p) => setToast({ text: 'Paragraph deleted.', action: 'Undo', onAction: () => ws.restoreParagraph(p) })}
+      selected={selected}
+      onToggle={toggle}
+      focusRevisionId={focusRev}
+      onDecided={(r, action) =>
+        setToast({
+          text: action === 'keep' ? 'Proposal kept.' : 'Proposal tossed.',
+          action: 'Undo',
+          onAction: () => ws.undoRevision(r.id),
+        })
+      }
+      onRedo={(r) => {
+        const ids = r.range_ids.filter((id) => ws.bySection.get(r.section_id)?.some((p) => p.id === id));
+        rewrite(ids, ids.length ? null : r.insert_after, r.intent ?? 'Rewrite this.', r);
+      }}
+    />
   ) : null;
 
   return (
@@ -71,19 +128,34 @@ export default function Workspace() {
         {wide && !t.singleSection ? (
           <SectionList sections={sections} currentId={current?.id ?? null} onPick={setSectionId} onManage={() => setPicker(true)} />
         ) : null}
-        <View style={styles.page}>{manuscript}</View>
+        <View style={styles.page}>
+          {manuscript}
+          {selected.length ? (
+            <IntentBar
+              count={span.length}
+              blocked={spanHasNonProse}
+              busy={writing}
+              onClear={() => setSelected([])}
+              onRewrite={(intent) => rewrite(span.map((p) => p.id), null, intent)}
+            />
+          ) : null}
+        </View>
         {regular ? (
           <View style={styles.panel}>
             <View style={styles.panelTabs}>
               <Chip label="Chat" selected={panel === 'chat'} onPress={() => setPanel('chat')} />
               <Chip label={pendingCards ? `Bible (${pendingCards})` : 'Bible'} selected={panel === 'bible'} onPress={() => setPanel('bible')} />
             </View>
-            {panel === 'bible' ? <BiblePanel /> : current ? <ChatPanel projectId={project.id} sectionId={current.id} /> : null}
+            {panel === 'bible' ? (
+              <BiblePanel />
+            ) : current ? (
+              <ChatPanel projectId={project.id} sectionId={current.id} selectedIds={span.map((p) => p.id)} onRevision={arrived} />
+            ) : null}
           </View>
         ) : null}
       </KeyboardAvoidingView>
 
-      {!regular && current ? (
+      {!regular && current && !selected.length ? (
         <Pressable accessibilityRole="button" onPress={() => setChatOpen(true)} style={styles.talkBar}>
           <Text style={styles.talkText}>Talk it out…</Text>
         </Pressable>
@@ -96,20 +168,27 @@ export default function Workspace() {
             <Button label="Done" kind="plain" onPress={() => setChatOpen(false)} />
           </View>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-            {current ? <ChatPanel projectId={project.id} sectionId={current.id} autoFocus /> : null}
+            {current ? (
+              <ChatPanel projectId={project.id} sectionId={current.id} autoFocus selectedIds={span.map((p) => p.id)} onRevision={arrived} />
+            ) : null}
           </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
 
-      {deleted ? (
+      {toast ? (
         <Toast
-          text="Paragraph deleted."
-          action="Undo"
-          onAction={() => {
-            ws.restoreParagraph(deleted);
-            setDeleted(null);
-          }}
-          onDone={clearDeleted}
+          key={toast.text + String(toast.onAction)}
+          text={toast.text}
+          action={toast.action}
+          onAction={
+            toast.onAction
+              ? () => {
+                  toast.onAction?.();
+                  setToast(null);
+                }
+              : undefined
+          }
+          onDone={clearToast}
         />
       ) : null}
 
@@ -121,10 +200,42 @@ export default function Workspace() {
         unit={t.sectionLabel}
         onPick={(id) => {
           setSectionId(id);
+          setSelected([]);
           setPicker(false);
         }}
       />
     </SafeAreaView>
+  );
+}
+
+type IntentBarProps = { count: number; blocked: boolean; busy: boolean; onClear: () => void; onRewrite: (intent: string) => void };
+
+function IntentBar({ count, blocked, busy, onClear, onRewrite }: IntentBarProps) {
+  const [intent, setIntent] = useState('');
+  const ready = intent.trim().length > 0 && !blocked && !busy;
+  return (
+    <View style={styles.intentBar}>
+      {blocked ? <Text style={styles.warn}>Only prose can be rewritten. Leave scene breaks and notes out of the selection.</Text> : null}
+      <TextInput
+        aria-label="What should change"
+        value={intent}
+        onChangeText={setIntent}
+        placeholder="What should change?"
+        placeholderTextColor={colors.muted}
+        style={styles.intentInput}
+        onSubmitEditing={() => ready && onRewrite(intent.trim())}
+      />
+      <View style={{ flexDirection: 'row', gap: space.sm }}>
+        <Button label="Clear" onPress={onClear} disabled={busy} />
+        <Button
+          label={busy ? 'Writing…' : count === 1 ? 'Rewrite 1 paragraph' : `Rewrite ${count} paragraphs`}
+          kind="primary"
+          disabled={!ready}
+          onPress={() => onRewrite(intent.trim())}
+          style={{ flex: 1 }}
+        />
+      </View>
+    </View>
   );
 }
 
@@ -307,6 +418,24 @@ const styles = StyleSheet.create({
   chapterOn: { backgroundColor: colors.sunk },
   chapterText: { fontFamily: fonts.sans, fontSize: 14, color: colors.ink2 },
   chapterTextOn: { fontFamily: fonts.sansBold, color: colors.ink },
+  intentBar: {
+    gap: space.sm,
+    padding: space.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+    backgroundColor: colors.surface,
+  },
+  intentInput: {
+    minHeight: 44,
+    paddingHorizontal: space.md,
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    borderRadius: radius.control,
+    fontFamily: fonts.sans,
+    fontSize: 16,
+    color: colors.ink,
+    backgroundColor: colors.paper,
+  },
   warn: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 21, color: colors.ink2 },
   skeleton: { height: 16, borderRadius: 8, backgroundColor: colors.sunk },
 });

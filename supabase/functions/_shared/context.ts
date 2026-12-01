@@ -18,7 +18,7 @@ const SAMPLES_TOTAL_WORDS = 1800;
 const WINDOW_MAX = 30;
 const PAGE = 1000;
 
-type Para = { id: string; section_id: string; position: number; kind: string; body: string };
+export type Para = { id: string; section_id: string; position: number; kind: string; body: string; version: number };
 type Section = { id: string; label: string; variant_group: string | null; is_default_variant: boolean };
 type Card = { kind: string; subject: string | null; body: string; author_owned: boolean; thread_state: string | null };
 
@@ -62,7 +62,7 @@ async function allParagraphs(supabase: SupabaseClient, sectionIds: string[]) {
     const data = await fail<Para[]>(
       supabase
         .from('paragraphs')
-        .select('id, section_id, position, kind, body')
+        .select('id, section_id, position, kind, body, version')
         .in('section_id', sectionIds)
         .order('section_id')
         .order('position')
@@ -75,7 +75,7 @@ async function allParagraphs(supabase: SupabaseClient, sectionIds: string[]) {
 
 export async function buildContext(
   supabase: SupabaseClient,
-  opts: { projectId: string; sectionId: string; targetIds?: string[] },
+  opts: { projectId: string; sectionId: string; targetIds?: string[]; insertAfter?: string | null; mentions?: number[] },
 ) {
   const [project, sections, cards, profiles, chat] = await Promise.all([
     fail<{ id: string; type: string; title: string; canon_fidelity: string | null }>(
@@ -106,9 +106,14 @@ export async function buildContext(
   const inSection = paras.filter((p) => p.section_id === section.id).sort((a, b) => a.position - b.position);
 
   let window: Para[];
-  const targets = new Set(opts.targetIds ?? []);
-  if (targets.size) {
-    const idx = inSection.map((p, i) => (targets.has(p.id) ? i : -1)).filter((i) => i >= 0);
+  // With nothing selected, paragraphs the message names by number ("¶6") become the targets.
+  const mentioned = new Set(opts.mentions ?? []);
+  const targets = new Set(
+    opts.targetIds?.length ? opts.targetIds : inSection.filter((p) => mentioned.has(numbers.get(p.id) ?? -1)).map((p) => p.id),
+  );
+  const anchors = new Set([...targets, ...(opts.insertAfter ? [opts.insertAfter] : [])]);
+  const idx = inSection.map((p, i) => (anchors.has(p.id) ? i : -1)).filter((i) => i >= 0);
+  if (idx.length) {
     const lo = Math.max(0, Math.min(...idx) - 6);
     const hi = Math.min(inSection.length, Math.max(...idx) + 4);
     window = inSection.slice(lo, hi).slice(0, WINDOW_MAX);
@@ -157,7 +162,7 @@ export async function buildContext(
         ? window
             .map((p) => {
               const n = numbers.get(p.id);
-              const tag = targets.has(p.id) ? ' (target)' : '';
+              const tag = targets.has(p.id) ? ' (target)' : p.id === opts.insertAfter ? ' (insert after this)' : '';
               if (p.kind === 'break') return '[scene break]';
               return `[¶${n ?? '-'} id=${p.id}${tag}] ${p.body}`;
             })
@@ -169,5 +174,5 @@ export async function buildContext(
   }
 
   const system = `${ROLE}\n\nHard rules:\n${HARD_RULES.map((r) => `- ${r}`).join('\n')}`;
-  return { system, context: parts.join('\n\n'), project, section, numbers };
+  return { system, context: parts.join('\n\n'), project, section, numbers, inSection, banned: profile?.banned_words ?? [] };
 }

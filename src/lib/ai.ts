@@ -1,6 +1,7 @@
 import { FunctionsHttpError } from '@supabase/supabase-js';
 
 import { supabase } from './supabase';
+import type { Revision } from './types';
 
 export type ChatMessage = {
   id: string;
@@ -17,7 +18,20 @@ const MESSAGES: Record<string, string> = {
   ai_not_configured: 'AI is not set up on the server yet.',
   model_error: 'The model did not answer. Try again.',
   bad_model_output: 'The answer came back in a form the app could not read. Try again.',
+  stale: 'That text changed. Select it again.',
+  range_not_prose: 'Only prose paragraphs can be rewritten. Leave scene breaks and notes out of the selection.',
 };
+
+async function invoke<T>(name: string, body: object): Promise<T> {
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { data, error } = await supabase.functions.invoke(name, { body });
+  if (error) {
+    let code = '';
+    if (error instanceof FunctionsHttpError) code = (await error.context.json().catch(() => ({}))).error ?? '';
+    throw new Error(MESSAGES[code] ?? 'Could not reach the AI. Try again.');
+  }
+  return data as T;
+}
 
 export async function loadChat(projectId: string): Promise<ChatMessage[]> {
   if (!supabase) return [];
@@ -36,15 +50,19 @@ export async function sendChat(input: {
   section_id: string;
   message: string;
   selected_ids?: string[];
-}): Promise<ChatMessage[]> {
-  if (!supabase) throw new Error('Supabase is not configured.');
-  const { data, error } = await supabase.functions.invoke('chat', { body: input });
-  if (error) {
-    let code = '';
-    if (error instanceof FunctionsHttpError) code = (await error.context.json().catch(() => ({}))).error ?? '';
-    throw new Error(MESSAGES[code] ?? 'Could not reach the AI. Try again.');
-  }
-  return (data.messages as ChatMessage[]).sort((a, b) => a.created_at.localeCompare(b.created_at));
+}): Promise<{ messages: ChatMessage[]; revision: Revision | null }> {
+  const data = await invoke<{ messages: ChatMessage[]; revision: Revision | null }>('chat', input);
+  return { messages: data.messages.sort((a, b) => a.created_at.localeCompare(b.created_at)), revision: data.revision };
+}
+
+export async function propose(input: {
+  project_id: string;
+  section_id: string;
+  range_ids: string[];
+  insert_after?: string | null;
+  intent: string;
+}): Promise<Revision> {
+  return (await invoke<{ revision: Revision }>('propose', input)).revision;
 }
 
 export async function aiStatus(): Promise<{ access: boolean; limit: number; calls: number }> {

@@ -52,3 +52,23 @@ export type BibleCard = {
   created_at: string;
   updated_at: string;
 };
+
+export type RevisionStatus = 'pending' | 'kept' | 'tossed' | 'undone' | 'stale';
+
+export type Revision = {
+  id: string;
+  project_id: string;
+  section_id: string;
+  source: 'chat' | 'anchor' | 'vague' | 'interview';
+  intent: string | null;
+  range_ids: string[];
+  insert_after: string | null;
+  base_versions: Record<string, number>;
+  original: { id: string; body: string; kind?: ParagraphKind }[];
+  proposed: { body: string }[];
+  result_ids: string[];
+  continuity_note: string | null;
+  bible_check: { passed: boolean; notes: string[] } | null;
+  status: RevisionStatus;
+  created_at: string;
+};

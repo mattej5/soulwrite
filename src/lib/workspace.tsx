@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 import { supabase } from './supabase';
 import type { CardKind } from './templates';
-import type { BibleCard, Paragraph, Project, Section } from './types';
+import type { BibleCard, Paragraph, Project, Revision, Section } from './types';
 
 const PAGE = 1000;
 const GAP = 1024;
@@ -29,21 +29,23 @@ async function fetchParagraphs(sectionIds: string[]): Promise<Paragraph[]> {
   }
 }
 
-type Loaded = { project: Project; sections: Section[]; cards: BibleCard[]; paragraphs: Paragraph[] };
+type Loaded = { project: Project; sections: Section[]; cards: BibleCard[]; paragraphs: Paragraph[]; revisions: Revision[] };
 
 async function loadProject(projectId: string): Promise<Loaded | { error: string }> {
   try {
-    const [p, s, c] = await Promise.all([
+    const [p, s, c, r] = await Promise.all([
       db().from('projects').select('*').eq('id', projectId).single(),
       db().from('sections').select('*').eq('project_id', projectId).order('position'),
       db().from('bible_cards').select('*').eq('project_id', projectId).order('created_at'),
+      db().from('revisions').select('*').eq('project_id', projectId).in('status', ['pending', 'stale']).order('created_at'),
     ]);
-    for (const r of [p, s, c]) if (r.error) throw r.error;
+    for (const x of [p, s, c, r]) if (x.error) throw x.error;
     const sections = s.data as Section[];
     return {
       project: p.data as Project,
       sections,
       cards: c.data as BibleCard[],
+      revisions: r.data as Revision[],
       paragraphs: await fetchParagraphs(sections.map((x) => x.id)),
     };
   } catch (e) {
@@ -106,6 +108,17 @@ type WorkspaceState = {
   addCard: (card: NewCard) => Promise<void>;
   updateCard: (id: string, patch: Partial<BibleCard>) => Promise<void>;
   deleteCard: (id: string) => Promise<void>;
+  revisions: Revision[];
+  addRevision: (r: Revision) => void;
+  keepRevision: (id: string) => Promise<boolean>;
+  tossRevision: (id: string) => Promise<boolean>;
+  undoRevision: (id: string) => Promise<boolean>;
+};
+
+const KEEP_REFUSED: Record<string, string> = {
+  stale: 'The text changed after this proposal was made. Toss it, or ask again.',
+  image_in_range: 'This range holds an image, so it can’t be replaced.',
+  changed_after_keep: 'That text was edited after Keep, so Undo is off. Paragraph history still has the old text.',
 };
 
 const Ctx = createContext<WorkspaceState | null>(null);
@@ -121,6 +134,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
   const [sections, setSections] = useState<Section[]>([]);
   const [paragraphs, setParagraphs] = useState<Paragraph[]>([]);
   const [cards, setCards] = useState<BibleCard[]>([]);
+  const [revisions, setRevisions] = useState<Revision[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -130,6 +144,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
       setProject(r.project);
       setSections(r.sections);
       setCards(r.cards);
+      setRevisions(r.revisions);
       setParagraphs(r.paragraphs);
     }
     setLoading(false);
@@ -307,6 +322,37 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
     [guard],
   );
 
+  const refreshSection = useCallback(async (sectionId: string) => {
+    const fresh = await fetchParagraphs([sectionId]);
+    setParagraphs((ps) => [...ps.filter((p) => p.section_id !== sectionId), ...fresh]);
+  }, []);
+
+  const addRevision = useCallback((r: Revision) => setRevisions((rs) => [...rs.filter((x) => x.id !== r.id), r]), []);
+
+  const setStatus = (id: string, patch: Partial<Revision>) =>
+    setRevisions((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+
+  // Keep, toss and undo run as SQL functions; a refusal comes back as {ok:false, reason}.
+  const decide = useCallback(
+    (fn: 'keep_revision' | 'toss_revision' | 'undo_revision', id: string) =>
+      guard(async () => {
+        const rev = revisions.find((r) => r.id === id);
+        const { data, error } = await db().rpc(fn, { rev: id });
+        if (error) throw error;
+        if (!data.ok) {
+          if (data.reason === 'stale') setStatus(id, { status: 'stale' });
+          setError(KEEP_REFUSED[data.reason] ?? 'That proposal was already decided.');
+          return false;
+        }
+        if (fn === 'keep_revision') setStatus(id, { status: 'kept', result_ids: data.new_ids });
+        else if (fn === 'toss_revision') setStatus(id, { status: 'tossed' });
+        else setStatus(id, { status: data.reopened ? 'pending' : 'undone' });
+        if (rev && fn !== 'toss_revision' && !data.reopened) await refreshSection(rev.section_id);
+        return true;
+      }, false),
+    [guard, refreshSection, revisions],
+  );
+
   const value: WorkspaceState = {
     project,
     sections,
@@ -327,6 +373,11 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
     addCard,
     updateCard,
     deleteCard,
+    revisions,
+    addRevision,
+    keepRevision: (id) => decide('keep_revision', id),
+    tossRevision: (id) => decide('toss_revision', id),
+    undoRevision: (id) => decide('undo_revision', id),
   };
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
