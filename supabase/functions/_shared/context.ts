@@ -1,0 +1,173 @@
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@^2';
+
+// Context assembly, in the order from docs/specs/03-ai.md. Every query runs with the user's JWT.
+
+const ROLE =
+  'You are a ghostwriter. The author owns intent, taste and final approval. You propose. You never decide.';
+
+export const HARD_RULES = [
+  'Write no em dashes.',
+  "Don't name emotions the intent asks you to show.",
+  "Don't end a passage on a summary line.",
+  'Never contradict a LOCKED card.',
+  'Write prose only inside proposed[].body. The chat reply is conversation, not prose.',
+];
+
+const SAMPLE_WORDS = 600;
+const SAMPLES_TOTAL_WORDS = 1800;
+const WINDOW_MAX = 30;
+const PAGE = 1000;
+
+type Para = { id: string; section_id: string; position: number; kind: string; body: string };
+type Section = { id: string; label: string; variant_group: string | null; is_default_variant: boolean };
+type Card = { kind: string; subject: string | null; body: string; author_owned: boolean; thread_state: string | null };
+
+const words = (s: string, n: number) => s.split(/\s+/).slice(0, n).join(' ');
+
+async function fail<T>(q: PromiseLike<{ data: T | null; error: { message: string } | null }>): Promise<T> {
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  return data as T;
+}
+
+// Same numbering as src/lib/workspace.tsx displayNumbers: prose only, project-wide, variants share a start.
+function numberParagraphs(sections: Section[], paras: Para[]) {
+  const bySection = new Map<string, Para[]>();
+  for (const p of paras) bySection.set(p.section_id, [...(bySection.get(p.section_id) ?? []), p]);
+  const numbers = new Map<string, number>();
+  const groupStart = new Map<string, number>();
+  const groupEnd = new Map<string, number>();
+  let n = 0;
+  for (const s of sections) {
+    let start = n;
+    if (s.variant_group) {
+      if (!groupStart.has(s.variant_group)) groupStart.set(s.variant_group, n);
+      start = groupStart.get(s.variant_group)!;
+    }
+    let k = start;
+    for (const p of (bySection.get(s.id) ?? []).sort((a, b) => a.position - b.position)) {
+      if (p.kind === 'prose') numbers.set(p.id, ++k);
+    }
+    if (s.variant_group) {
+      if (s.is_default_variant) groupEnd.set(s.variant_group, k);
+      n = groupEnd.get(s.variant_group) ?? Math.max(n, k);
+    } else n = k;
+  }
+  return numbers;
+}
+
+async function allParagraphs(supabase: SupabaseClient, sectionIds: string[]) {
+  const rows: Para[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const data = await fail<Para[]>(
+      supabase
+        .from('paragraphs')
+        .select('id, section_id, position, kind, body')
+        .in('section_id', sectionIds)
+        .order('section_id')
+        .order('position')
+        .range(from, from + PAGE - 1),
+    );
+    rows.push(...data);
+    if (data.length < PAGE) return rows;
+  }
+}
+
+export async function buildContext(
+  supabase: SupabaseClient,
+  opts: { projectId: string; sectionId: string; targetIds?: string[] },
+) {
+  const [project, sections, cards, profiles, chat] = await Promise.all([
+    fail<{ id: string; type: string; title: string; canon_fidelity: string | null }>(
+      supabase.from('projects').select('id, type, title, canon_fidelity').eq('id', opts.projectId).single(),
+    ),
+    fail<Section[]>(
+      supabase.from('sections').select('id, label, variant_group, is_default_variant').eq('project_id', opts.projectId).order('position'),
+    ),
+    fail<Card[]>(
+      supabase.from('bible_cards').select('kind, subject, body, author_owned, thread_state').eq('project_id', opts.projectId).eq('status', 'active'),
+    ),
+    fail<{ id: string; project_id: string | null; rules: { text: string; on: boolean }[]; banned_words: string[]; notes: string | null; voice_samples: { title: string; body: string }[] }[]>(
+      supabase
+        .from('voice_profiles')
+        .select('id, project_id, rules, banned_words, notes, voice_samples(title, body)')
+        .or(`project_id.is.null,project_id.eq.${opts.projectId}`),
+    ),
+    fail<{ role: string; body: string }[]>(
+      supabase.from('chat_messages').select('role, body').eq('project_id', opts.projectId).order('created_at', { ascending: false }).limit(12),
+    ),
+  ]);
+
+  const section = sections.find((s) => s.id === opts.sectionId);
+  if (!section) throw new Error('Section not found in this project.');
+
+  const paras = await allParagraphs(supabase, sections.map((s) => s.id));
+  const numbers = numberParagraphs(sections, paras);
+  const inSection = paras.filter((p) => p.section_id === section.id).sort((a, b) => a.position - b.position);
+
+  let window: Para[];
+  const targets = new Set(opts.targetIds ?? []);
+  if (targets.size) {
+    const idx = inSection.map((p, i) => (targets.has(p.id) ? i : -1)).filter((i) => i >= 0);
+    const lo = Math.max(0, Math.min(...idx) - 6);
+    const hi = Math.min(inSection.length, Math.max(...idx) + 4);
+    window = inSection.slice(lo, hi).slice(0, WINDOW_MAX);
+  } else {
+    window = inSection.slice(-20);
+  }
+
+  const profile = profiles.find((p) => p.project_id === opts.projectId) ?? profiles.find((p) => p.project_id === null);
+  let budget = SAMPLES_TOTAL_WORDS;
+  const samples: string[] = [];
+  for (const s of (profile?.voice_samples ?? []).slice(0, 3)) {
+    if (budget <= 0) break;
+    const text = words(s.body, Math.min(SAMPLE_WORDS, budget));
+    budget -= text.split(/\s+/).length;
+    samples.push(`"${s.title}":\n${text}`);
+  }
+
+  const never = cards.filter((c) => c.kind === 'negative_constraint' || c.kind === 'style_rule');
+  const bibleKinds: [string, string][] = [
+    ['premise', 'Premise'],
+    ['canon_rule', 'Canon rules'],
+    ['character', 'Characters'],
+    ['world_fact', 'World facts'],
+  ];
+  const cardLine = (c: Card) => `- ${c.author_owned ? '[LOCKED] ' : ''}${c.subject ? `${c.subject}: ` : ''}${c.body}`;
+
+  const parts: string[] = [];
+  parts.push(`# Voice\n${[
+    ...(profile?.rules ?? []).filter((r) => r.on).map((r) => `- ${r.text}`),
+    profile?.banned_words?.length ? `- Banned words: ${profile.banned_words.join(', ')}` : '',
+    profile?.notes ? `- Notes: ${profile.notes}` : '',
+  ].filter(Boolean).join('\n') || '(no voice rules yet)'}${samples.length ? `\n\n## Samples of the author's writing\n${samples.join('\n\n')}` : ''}`);
+  if (never.length) parts.push(`# Never\n${never.map((c, i) => `${i + 1}. ${c.body}`).join('\n')}`);
+  const bible = bibleKinds
+    .map(([k, label]) => {
+      const list = cards.filter((c) => c.kind === k);
+      return list.length ? `## ${label}\n${list.map(cardLine).join('\n')}` : '';
+    })
+    .filter(Boolean);
+  const threads = cards.filter((c) => c.kind === 'thread' && c.thread_state === 'open');
+  if (threads.length) bible.push(`## Open threads\n${threads.map(cardLine).join('\n')}`);
+  if (bible.length) parts.push(`# Story bible\n${bible.join('\n\n')}`);
+  parts.push(
+    `# Manuscript: "${project.title}" (${project.type}), ${section.label}\n` +
+      (window.length
+        ? window
+            .map((p) => {
+              const n = numbers.get(p.id);
+              const tag = targets.has(p.id) ? ' (target)' : '';
+              if (p.kind === 'break') return '[scene break]';
+              return `[¶${n ?? '-'} id=${p.id}${tag}] ${p.body}`;
+            })
+            .join('\n\n')
+        : '(this section is empty)'),
+  );
+  if (chat.length) {
+    parts.push(`# Recent chat\n${chat.reverse().map((m) => `${m.role === 'user' ? 'Author' : 'You'}: ${m.body}`).join('\n')}`);
+  }
+
+  const system = `${ROLE}\n\nHard rules:\n${HARD_RULES.map((r) => `- ${r}`).join('\n')}`;
+  return { system, context: parts.join('\n\n'), project, section, numbers };
+}

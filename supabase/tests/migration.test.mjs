@@ -14,6 +14,7 @@ await db.exec(`
     $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   insert into auth.users values ('${A}'), ('${B}');
   create role authenticated;
+  create role anon;
 `);
 for (const f of process.argv.slice(2)) await db.exec(readFileSync(f, 'utf8'));
 await db.exec(`
@@ -135,6 +136,16 @@ ok(!delErr, 'bible card delete: ' + (delErr ?? 'ok'));
 delErr = null;
 try { await as(A, `delete from projects where id = $1`, [proj]); } catch (e) { delErr = e.message; }
 ok(!delErr, 'project delete cascades: ' + (delErr ?? 'ok'));
+
+// AI metering: no access, then a limit of 2
+ok((await one(B, 'select ai_begin() r')).r.reason === 'no_access', 'ai_begin refuses users without access');
+await db.exec(`reset role; insert into ai_access (user_id, daily_call_limit) values ('${A}', 2)`);
+ok((await one(A, 'select ai_begin() r')).r.ok === true, 'ai_begin call 1 ok');
+ok((await one(A, 'select ai_begin() r')).r.calls === 2, 'ai_begin call 2 counted');
+ok((await one(A, 'select ai_begin() r')).r.reason === 'daily_limit', 'ai_begin stops at the daily limit');
+await as(A, 'select ai_finish(100, 40)');
+const use = await one(A, 'select calls, input_tokens::int i, output_tokens::int o from ai_usage');
+ok(use.calls === 2 && use.i === 100 && use.o === 40, 'ai_finish records tokens');
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

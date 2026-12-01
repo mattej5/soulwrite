@@ -1,9 +1,10 @@
 import { router } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BiblePanel } from '@/components/bible';
+import { ChatPanel } from '@/components/chat';
 import { Manuscript } from '@/components/manuscript';
 import { Button, Chip, Dialog, ErrorBanner, Field, Toast } from '@/components/ui';
 import { templates } from '@/lib/templates';
@@ -19,8 +20,9 @@ export default function Workspace() {
   const wide = width >= breakpoints.wide;
 
   const [sectionId, setSectionId] = useState<string | null>(null);
-  const [panel, setPanel] = useState<'chat' | 'bible'>('bible');
+  const [panel, setPanel] = useState<'chat' | 'bible'>('chat');
   const [picker, setPicker] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [deleted, setDeleted] = useState<Paragraph | null>(null);
 
   const clearDeleted = useCallback(() => setDeleted(null), []);
@@ -76,10 +78,28 @@ export default function Workspace() {
               <Chip label="Chat" selected={panel === 'chat'} onPress={() => setPanel('chat')} />
               <Chip label={pendingCards ? `Bible (${pendingCards})` : 'Bible'} selected={panel === 'bible'} onPress={() => setPanel('bible')} />
             </View>
-            {panel === 'bible' ? <BiblePanel /> : <Text style={styles.chatOff}>Chat isn’t connected yet.</Text>}
+            {panel === 'bible' ? <BiblePanel /> : current ? <ChatPanel projectId={project.id} sectionId={current.id} /> : null}
           </View>
         ) : null}
       </KeyboardAvoidingView>
+
+      {!regular && current ? (
+        <Pressable accessibilityRole="button" onPress={() => setChatOpen(true)} style={styles.talkBar}>
+          <Text style={styles.talkText}>Talk it out…</Text>
+        </Pressable>
+      ) : null}
+
+      <Modal visible={chatOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setChatOpen(false)}>
+        <SafeAreaView style={styles.safe}>
+          <View style={styles.sheetBar}>
+            <Text style={styles.title}>Talk it out</Text>
+            <Button label="Done" kind="plain" onPress={() => setChatOpen(false)} />
+          </View>
+          <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+            {current ? <ChatPanel projectId={project.id} sectionId={current.id} autoFocus /> : null}
+          </KeyboardAvoidingView>
+        </SafeAreaView>
+      </Modal>
 
       {deleted ? (
         <Toast
@@ -270,7 +290,18 @@ const styles = StyleSheet.create({
   page: { flex: 1, maxWidth: 760, width: '100%', alignSelf: 'stretch', marginHorizontal: 'auto' },
   panel: { width: 380, borderLeftWidth: 1, borderLeftColor: colors.line, backgroundColor: colors.paper },
   panelTabs: { flexDirection: 'row', gap: space.sm, padding: space.lg, paddingBottom: 0 },
-  chatOff: { padding: space.lg, fontFamily: fonts.sans, fontSize: 15, color: colors.muted },
+  talkBar: {
+    margin: space.md,
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingHorizontal: space.lg,
+    borderRadius: radius.control,
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    backgroundColor: colors.surface,
+  },
+  talkText: { fontFamily: fonts.sans, fontSize: 16, color: colors.muted },
+  sheetBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingVertical: space.sm },
   chapters: { width: 220, flexGrow: 0, borderRightWidth: 1, borderRightColor: colors.line },
   chapter: { minHeight: 40, justifyContent: 'center', paddingHorizontal: space.md, borderRadius: radius.control },
   chapterOn: { backgroundColor: colors.sunk },
