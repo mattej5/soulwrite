@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
+import { extractBible } from './ai';
 import { supabase } from './supabase';
 import type { CardKind } from './templates';
-import type { BibleCard, Paragraph, Project, Revision, Section } from './types';
+import type { BibleCard, CardUpdate, Paragraph, Project, Revision, Section } from './types';
 
 const PAGE = 1000;
 const GAP = 1024;
@@ -113,6 +114,9 @@ type WorkspaceState = {
   keepRevision: (id: string) => Promise<boolean>;
   tossRevision: (id: string) => Promise<boolean>;
   undoRevision: (id: string) => Promise<boolean>;
+  // Bible changes made by extract-bible after a keep, newest last. The UI shows a toast per entry.
+  cardUpdates: CardUpdate[];
+  dismissCardUpdate: (key: string) => void;
 };
 
 const KEEP_REFUSED: Record<string, string> = {
@@ -135,6 +139,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
   const [paragraphs, setParagraphs] = useState<Paragraph[]>([]);
   const [cards, setCards] = useState<BibleCard[]>([]);
   const [revisions, setRevisions] = useState<Revision[]>([]);
+  const [cardUpdates, setCardUpdates] = useState<CardUpdate[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -329,6 +334,33 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
 
   const addRevision = useCallback((r: Revision) => setRevisions((rs) => [...rs.filter((x) => x.id !== r.id), r]), []);
 
+  const reloadCards = useCallback(async () => {
+    const { data, error } = await db().from('bible_cards').select('*').eq('project_id', projectId).order('created_at');
+    if (error) throw error;
+    setCards(data as BibleCard[]);
+  }, [projectId]);
+
+  // Runs after a keep without blocking it. A failure here leaves the bible as it was.
+  const syncBible = useCallback(
+    async (revisionId: string, newIds: string[]) => {
+      if (!newIds.length) return;
+      try {
+        const { applied, pending } = await extractBible({ project_id: projectId, revision_id: revisionId, new_ids: newIds });
+        const changed = [...applied.map((a) => a.card), ...pending];
+        if (!changed.length) return;
+        setCards((cs) => [...cs.filter((c) => !changed.some((x) => x.id === c.id)), ...changed]);
+        const at = Date.now();
+        setCardUpdates((us) => [
+          ...us,
+          ...applied.map((a, i) => ({ key: `${revisionId}-${i}`, action: a.action, card: a.card, revisionId, at })),
+        ]);
+      } catch {
+        // The keep stands; the bible just isn't updated.
+      }
+    },
+    [projectId],
+  );
+
   const setStatus = (id: string, patch: Partial<Revision>) =>
     setRevisions((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)));
 
@@ -344,13 +376,20 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
           setError(KEEP_REFUSED[data.reason] ?? 'That proposal was already decided.');
           return false;
         }
-        if (fn === 'keep_revision') setStatus(id, { status: 'kept', result_ids: data.new_ids });
+        if (fn === 'keep_revision') {
+          setStatus(id, { status: 'kept', result_ids: data.new_ids });
+          syncBible(id, data.new_ids);
+        }
         else if (fn === 'toss_revision') setStatus(id, { status: 'tossed' });
         else setStatus(id, { status: data.reopened ? 'pending' : 'undone' });
         if (rev && fn !== 'toss_revision' && !data.reopened) await refreshSection(rev.section_id);
+        if (fn === 'undo_revision' && !data.reopened) {
+          setCardUpdates((us) => us.filter((u) => u.revisionId !== id));
+          await reloadCards();
+        }
         return true;
       }, false),
-    [guard, refreshSection, revisions],
+    [guard, refreshSection, reloadCards, revisions, syncBible],
   );
 
   const value: WorkspaceState = {
@@ -378,6 +417,8 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
     keepRevision: (id) => decide('keep_revision', id),
     tossRevision: (id) => decide('toss_revision', id),
     undoRevision: (id) => decide('undo_revision', id),
+    cardUpdates,
+    dismissCardUpdate: (key) => setCardUpdates((us) => us.filter((u) => u.key !== key)),
   };
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

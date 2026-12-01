@@ -99,6 +99,20 @@ ok((await one(A, `select status from revisions where id = $1`, [t])).status === 
 await as(A, 'select undo_revision($1)', [t]);
 ok((await one(A, `select status from revisions where id = $1`, [t])).status === 'pending', 'undo toss reopens');
 
+// extract-bible path: cards tagged through source_revision_id, then an author edit that Undo must keep
+const rev2 = (await one(A, `insert into revisions (project_id, section_id, source, range_ids, base_versions, original, proposed)
+  values ($1, $2, 'anchor', '{}', '{}', '[]', '[{"body":"tail"}]') returning id`, [proj, sec])).id;
+ok((await one(A, 'select keep_revision($1) r', [rev2])).r.ok === true, 'keep insert-only revision');
+const tagged = (await one(A, `insert into bible_cards (project_id, kind, body, origin) values ($1, 'world_fact', 'before tag', 'author') returning id`, [proj])).id;
+await as(A, `update bible_cards set body = 'from prose', source_revision_id = $2 where id = $1`, [tagged, rev2]);
+await as(A, `insert into bible_cards (project_id, kind, body, origin, source_revision_id) values ($1, 'world_fact', 'new from prose', 'auto_from_prose', $2)`, [proj, rev2]);
+const authorCard = (await one(A, `insert into bible_cards (project_id, kind, body, origin, source_revision_id) values ($1, 'character', 'x', 'auto_from_prose', $2) returning id`, [proj, rev2])).id;
+await as(A, `update bible_cards set body = 'author rewrote it' where id = $1`, [authorCard]);
+ok((await one(A, `select count(*)::int c from bible_history where card_id = $1 and revision_id is null and action = 'update'`, [authorCard])).c === 1, 'later author edit is not tagged to the revision');
+ok((await one(A, 'select undo_revision($1) r', [rev2])).r.ok === true, 'undo insert-only revision');
+ok((await one(A, `select body from bible_cards where id = $1`, [tagged])).body === 'before tag', 'undo restores card tagged via source_revision_id');
+ok((await one(A, `select count(*)::int c from bible_cards where body = 'new from prose'`)).c === 0, 'undo removes card created via source_revision_id');
+
 // restore_card
 const hid = (await one(A, `select max(id) id from bible_history where card_id = $1 and action = 'update'`, [card])).id;
 await as(A, 'select restore_card($1)', [hid]);

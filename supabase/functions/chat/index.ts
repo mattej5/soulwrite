@@ -13,9 +13,10 @@ const Input = z.object({
   selected_ids: z.array(z.string().uuid()).max(30).optional(),
 });
 
-// Range suggestions and card suggestions arrive in step 7.
+// Card suggestions from chat arrive later.
 const Output = z.object({
   reply: z.string().min(1).max(4000),
+  range_suggestion: z.object({ paragraph_ids: z.array(z.string()).max(20), reason: z.string().max(200) }),
   make_proposal: z.boolean(),
   proposal: z.object({
     range_ids: z.array(z.string()).max(20),
@@ -29,6 +30,16 @@ const OUTPUT_SCHEMA = {
   type: 'object',
   properties: {
     reply: { type: 'string', description: 'Your conversational answer to the author. Not manuscript prose.' },
+    range_suggestion: {
+      type: 'object',
+      description: 'For vague feedback about existing text: the paragraphs you think the author means. Otherwise an empty list and an empty reason.',
+      properties: {
+        paragraph_ids: { type: 'array', items: { type: 'string' }, description: 'ids from the manuscript above, in order.' },
+        reason: { type: 'string', description: 'Why these paragraphs, max 80 characters.' },
+      },
+      required: ['paragraph_ids', 'reason'],
+      additionalProperties: false,
+    },
     make_proposal: { type: 'boolean', description: 'True only when the author asked for new or changed prose.' },
     proposal: {
       type: 'object',
@@ -44,7 +55,7 @@ const OUTPUT_SCHEMA = {
       additionalProperties: false,
     },
   },
-  required: ['reply', 'make_proposal', 'proposal'],
+  required: ['reply', 'range_suggestion', 'make_proposal', 'proposal'],
   additionalProperties: false,
 };
 
@@ -53,7 +64,7 @@ Answer the author's message in conversation, as a collaborator who has read ever
 Keep the reply short: a few sentences, or a short list when they ask for options.
 Refer to paragraphs by their ¶ number. Ask one question when the author's intent is unclear.
 If the author asks for new or changed prose, set make_proposal to true and draft it in proposal.proposed. Use the paragraphs marked (target) as the range when there are any; otherwise pick the range from the ids above. The reply then says in one or two sentences what you changed, without repeating the prose.
-If the feedback is vague and you can't tell which paragraphs they mean, don't draft. Name the paragraphs you think they mean and ask them to select them.
+If the author gives vague feedback about existing text ("not digging how this scene ends") and nothing is marked (target), don't draft. Put the paragraphs you think they mean in range_suggestion, with a short reason, and in the reply ask what they want instead. The author can adjust the range before anything is written.
 Return JSON matching the schema.`;
 
 export default {
@@ -101,18 +112,24 @@ export default {
         }
       }
 
+      // A range suggestion only counts prose paragraphs in this section, and never alongside a proposal.
+      const suggested = revision ? [] : spanRange(built.inSection, out.range_suggestion.paragraph_ids).filter((x) => x.kind === 'prose');
+      const range_suggestion = suggested.length
+        ? { ids: suggested.map((x) => x.id), reason: out.range_suggestion.reason.trim().slice(0, 80) }
+        : null;
+
       // Saved only after a good reply, so a failed call leaves no half-finished exchange.
       const now = Date.now();
       const { data: rows, error } = await db
         .from('chat_messages')
         .insert([
           { project_id, role: 'user', body: message, meta: selected_ids?.length ? { selected_ids } : {}, created_at: new Date(now).toISOString() },
-          { project_id, role: 'assistant', body: out.reply, meta: revision ? { revision_id: revision.id } : {}, created_at: new Date(now + 1).toISOString() },
+          { project_id, role: 'assistant', body: out.reply, meta: revision ? { revision_id: revision.id } : range_suggestion ? { range_suggestion } : {}, created_at: new Date(now + 1).toISOString() },
         ])
         .select('*');
       if (error) throw new Error(error.message);
 
-      return Response.json({ messages: rows, revision });
+      return Response.json({ messages: rows, revision, range_suggestion });
     } catch (e) {
       if (e instanceof AiError) return Response.json({ error: e.code }, { status: e.status });
       console.error('chat', e);

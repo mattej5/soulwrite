@@ -72,3 +72,7 @@ export type Revision = {
   status: RevisionStatus;
   created_at: string;
 };
+
+export type RangeSuggestion = { ids: string[]; reason: string };
+
+export type CardUpdate = { key: string; action: 'create' | 'update' | 'paid_off'; card: BibleCard; revisionId: string; at: number };

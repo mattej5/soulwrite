@@ -1,7 +1,7 @@
 import { FunctionsHttpError } from '@supabase/supabase-js';
 
 import { supabase } from './supabase';
-import type { Revision } from './types';
+import type { BibleCard, RangeSuggestion, Revision } from './types';
 
 export type ChatMessage = {
   id: string;
@@ -50,9 +50,17 @@ export async function sendChat(input: {
   section_id: string;
   message: string;
   selected_ids?: string[];
-}): Promise<{ messages: ChatMessage[]; revision: Revision | null }> {
-  const data = await invoke<{ messages: ChatMessage[]; revision: Revision | null }>('chat', input);
-  return { messages: data.messages.sort((a, b) => a.created_at.localeCompare(b.created_at)), revision: data.revision };
+}): Promise<{ messages: ChatMessage[]; revision: Revision | null; range_suggestion: RangeSuggestion | null }> {
+  const data = await invoke<{ messages: ChatMessage[]; revision: Revision | null; range_suggestion: RangeSuggestion | null }>('chat', input);
+  return {
+    messages: data.messages.sort((a, b) => a.created_at.localeCompare(b.created_at)),
+    revision: data.revision,
+    range_suggestion: data.range_suggestion ?? null,
+  };
+}
+
+export async function extractBible(input: { project_id: string; revision_id: string; new_ids: string[] }) {
+  return invoke<{ applied: { action: 'create' | 'update' | 'paid_off'; card: BibleCard }[]; pending: BibleCard[] }>('extract-bible', input);
 }
 
 export async function propose(input: {
