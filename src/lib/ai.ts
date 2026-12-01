@@ -54,14 +54,26 @@ export async function sendChat(input: {
   section_id: string;
   message: string;
   selected_ids?: string[];
-}): Promise<{ messages: ChatMessage[]; revision: Revision | null; range_suggestion: RangeSuggestion | null }> {
-  const data = await invoke<{ messages: ChatMessage[]; revision: Revision | null; range_suggestion: RangeSuggestion | null }>('chat', input);
+}) {
+  const data = await invoke<ChatResult>('chat', input);
   return {
     messages: data.messages.sort((a, b) => a.created_at.localeCompare(b.created_at)),
     revision: data.revision,
     range_suggestion: data.range_suggestion ?? null,
+    cards: data.cards ?? [],
+    new_section: data.new_section ?? null,
+    idea: data.idea ?? null,
   };
 }
+
+type ChatResult = {
+  messages: ChatMessage[];
+  revision: Revision | null;
+  range_suggestion: RangeSuggestion | null;
+  cards?: BibleCard[];
+  new_section?: { label: string } | null;
+  idea?: { id: string; body: string } | null;
+};
 
 export async function extractBible(input: { project_id: string; revision_id: string; new_ids: string[] }) {
   return invoke<{ applied: { action: 'create' | 'update' | 'paid_off'; card: BibleCard }[]; pending: BibleCard[] }>('extract-bible', input);

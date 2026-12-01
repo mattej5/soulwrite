@@ -168,7 +168,7 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
     if (gone) onDeleted(gone);
   }
 
-  if (!paragraphs.length) {
+  if (!paragraphs.length && !open.length) {
     return (
       <View style={styles.empty}>
         <Button label="Start typing" onPress={startTyping} />

@@ -175,5 +175,5 @@ export async function buildContext(
   }
 
   const system = `${ROLE}\n\nHard rules:\n${HARD_RULES.map((r) => `- ${r}`).join('\n')}`;
-  return { system, context: parts.join('\n\n'), project, section, numbers, inSection, banned: profile?.banned_words ?? [] };
+  return { system, context: parts.join('\n\n'), project, section, sections, numbers, inSection, banned: profile?.banned_words ?? [] };
 }

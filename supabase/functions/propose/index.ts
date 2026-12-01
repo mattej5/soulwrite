@@ -15,8 +15,9 @@ const Input = z
     intent: z.string().trim().min(1).max(1000),
     source: z.enum(['anchor', 'vague']).default('anchor'),
     idea_id: z.string().uuid().nullish(),
+    at_start: z.boolean().default(false),
   })
-  .refine((v) => v.range_ids.length > 0 || v.insert_after, 'range_ids or insert_after is required');
+  .refine((v) => v.range_ids.length > 0 || v.insert_after || v.at_start, 'range_ids, insert_after or at_start is required');
 
 const Output = z.object({ proposed: Proposed.min(1), continuity_note: z.string().max(400) });
 const OUTPUT_SCHEMA = {
@@ -30,7 +31,7 @@ export default {
   fetch: withSupabase({ auth: 'user' }, async (req, ctx) => {
     const parsed = Input.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return Response.json({ error: 'bad_input' }, { status: 400 });
-    const { project_id, section_id, range_ids, insert_after, intent, source, idea_id } = parsed.data;
+    const { project_id, section_id, range_ids, insert_after, intent, source, idea_id, at_start } = parsed.data;
     const db = ctx.supabase;
 
     try {
@@ -43,13 +44,15 @@ export default {
       const range = spanRange(built.inSection, range_ids);
       if (range_ids.length && !range.length) return Response.json({ error: 'stale' }, { status: 409 });
       if (range.some((p) => p.kind !== 'prose')) return Response.json({ error: 'range_not_prose' }, { status: 400 });
-      if (!range_ids.length && !built.inSection.some((p) => p.id === insert_after)) {
+      if (!range_ids.length && !at_start && !built.inSection.some((p) => p.id === insert_after)) {
         return Response.json({ error: 'stale' }, { status: 409 });
       }
 
       const task = range.length
         ? `Rewrite the paragraphs marked (target) so they do what the author asks. Return the replacement paragraphs in order. You may return more or fewer paragraphs than you replace. Keep what already works.`
-        : `Write new paragraphs to go directly after the paragraph marked (insert after this). Do not repeat that paragraph.`;
+        : at_start
+          ? `Write new paragraphs to open this section. They go before everything already in it.`
+          : `Write new paragraphs to go directly after the paragraph marked (insert after this). Do not repeat that paragraph.`;
 
       const out = await generate(db, {
         system: built.system,
@@ -73,7 +76,7 @@ Return JSON: {"proposed": [{"body": string}], "continuity_note": string}.`,
         source,
         intent,
         range,
-        insertAfter: insert_after ?? null,
+        insertAfter: at_start ? null : (insert_after ?? null),
         proposed: out.proposed,
         continuityNote: out.continuity_note,
         check,

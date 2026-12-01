@@ -72,6 +72,12 @@ export default function Workspace() {
     setSuggestion(null);
   }, []);
 
+  const openBible = useCallback(() => {
+    setChatOpen(false);
+    if (regular) setPanel('bible');
+    else if (project) router.push(`/project/${project.id}/bible`);
+  }, [regular, project]);
+
   const showRevision = useCallback((id: string) => {
     setChatOpen(false);
     setFocusRev(null);
@@ -279,7 +285,14 @@ export default function Workspace() {
             {panel === 'bible' ? (
               <BiblePanel />
             ) : current ? (
-              <ChatPanel projectId={project.id} sectionId={current.id} selectedIds={span.map((p) => p.id)} onRevision={arrived} onRangeSuggestion={suggested} onShowRevision={showRevision} />
+              <ChatPanel projectId={project.id} sectionId={current.id} selectedIds={span.map((p) => p.id)} onRevision={arrived} onRangeSuggestion={suggested} onShowRevision={showRevision}
+                onOpenBible={openBible}
+                onSectionAdded={(id) => {
+                  setSectionId(id);
+                  clearSelection();
+                }}
+                onNotice={setToast}
+              />
             ) : null}
           </View>
         ) : null}
@@ -310,7 +323,14 @@ export default function Workspace() {
             <Button label="Done" kind="plain" onPress={() => setChatOpen(false)} />
           </View>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-            {current ? <ChatPanel projectId={project.id} sectionId={current.id} autoFocus selectedIds={span.map((p) => p.id)} onRevision={arrived} onRangeSuggestion={suggested} onShowRevision={showRevision} /> : null}
+            {current ? <ChatPanel projectId={project.id} sectionId={current.id} autoFocus selectedIds={span.map((p) => p.id)} onRevision={arrived} onRangeSuggestion={suggested} onShowRevision={showRevision}
+                onOpenBible={openBible}
+                onSectionAdded={(id) => {
+                  setSectionId(id);
+                  clearSelection();
+                }}
+                onNotice={setToast}
+              /> : null}
           </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>

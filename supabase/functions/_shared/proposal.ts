@@ -8,7 +8,8 @@ import { smartQuotes, usesCurlyQuotes } from './typography.ts';
 
 export const MAX_RANGE = 20;
 
-export const Proposed = z.array(z.object({ body: z.string().trim().min(1).max(4000) })).max(12);
+// No product cap on length (spec 12); the model's output length is the only limit.
+export const Proposed = z.array(z.object({ body: z.string().trim().min(1).max(4000) })).max(400);
 
 export const PROPOSED_SCHEMA = {
   type: 'array',

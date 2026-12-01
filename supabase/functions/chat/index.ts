@@ -13,58 +13,118 @@ const Input = z.object({
   selected_ids: z.array(z.string().uuid()).max(30).optional(),
 });
 
-// Card suggestions from chat arrive later.
+// Card kinds chat may suggest, per template (mirror of src/lib/templates.ts).
+const CARD_KINDS: Record<string, string[]> = {
+  novel: ['premise', 'character', 'canon_rule', 'style_rule', 'negative_constraint', 'world_fact', 'thread'],
+  article: ['premise', 'world_fact', 'style_rule', 'negative_constraint'],
+  script: ['premise', 'character', 'style_rule', 'negative_constraint'],
+  short_post: ['style_rule', 'negative_constraint'],
+};
+
+// docs/specs/12-chat-actions.md: every action lands as something the author decides on.
 const Output = z.object({
   reply: z.string().min(1).max(4000),
   range_suggestion: z.object({ paragraph_ids: z.array(z.string()).max(20), reason: z.string().max(200) }),
   make_proposal: z.boolean(),
   proposal: z.object({
-    range_ids: z.array(z.string()).max(20),
+    range_ids: z.array(z.string()).max(40),
     insert_after: z.string(),
+    at_start: z.boolean(),
     intent: z.string().max(1000),
-    proposed: z.array(z.object({ body: z.string().max(4000) })).max(12),
+    proposed: z.array(z.object({ body: z.string().max(4000) })).max(400),
     continuity_note: z.string().max(400),
   }),
+  brief: z.object({ who: z.string().max(400), what_changes: z.string().max(400), angle: z.string().max(400), specific: z.string().max(400) }),
+  card_suggestions: z.array(z.object({ kind: z.string(), subject: z.string().max(200), body: z.string().max(1000) })).max(5),
+  new_section: z.object({ label: z.string().max(200) }),
+  save_idea: z.object({ body: z.string().max(4000) }),
 });
+
+const str = (description: string) => ({ type: 'string', description });
 const OUTPUT_SCHEMA = {
   type: 'object',
   properties: {
-    reply: { type: 'string', description: 'Your conversational answer to the author. Not manuscript prose.' },
+    reply: str('Your conversational answer to the author. Not manuscript prose.'),
     range_suggestion: {
       type: 'object',
       description: 'For vague feedback about existing text: the paragraphs you think the author means. Otherwise an empty list and an empty reason.',
-      properties: {
-        paragraph_ids: { type: 'array', items: { type: 'string' }, description: 'ids from the manuscript above, in order.' },
-        reason: { type: 'string', description: 'Why these paragraphs, max 80 characters.' },
-      },
+      properties: { paragraph_ids: { type: 'array', items: { type: 'string' } }, reason: str('Why these paragraphs, max 80 characters.') },
       required: ['paragraph_ids', 'reason'],
       additionalProperties: false,
     },
-    make_proposal: { type: 'boolean', description: 'True only when the author asked for new or changed prose.' },
+    make_proposal: { type: 'boolean', description: 'True only when you are drafting new or changed prose in this reply.' },
     proposal: {
       type: 'object',
-      description: 'Filled only when make_proposal is true. Otherwise empty strings and empty arrays.',
+      description: 'Filled only when make_proposal is true. Otherwise empty strings, empty arrays and false.',
       properties: {
-        range_ids: { type: 'array', items: { type: 'string' }, description: 'ids of the paragraphs to replace, from the manuscript above.' },
-        insert_after: { type: 'string', description: 'For pure additions with no range: the id to insert after. Otherwise empty.' },
-        intent: { type: 'string', description: "The author's intent in a short phrase." },
+        range_ids: { type: 'array', items: { type: 'string' }, description: 'ids of paragraphs to replace, from the manuscript above.' },
+        insert_after: str('For additions with no range: the id to insert after. Otherwise empty.'),
+        at_start: { type: 'boolean', description: 'True to place new prose at the very start of the section, for example when it is empty.' },
+        intent: str("The author's intent in a short phrase."),
         proposed: PROPOSED_SCHEMA,
         continuity_note: CONTINUITY_SCHEMA,
       },
-      required: ['range_ids', 'insert_after', 'intent', 'proposed', 'continuity_note'],
+      required: ['range_ids', 'insert_after', 'at_start', 'intent', 'proposed', 'continuity_note'],
+      additionalProperties: false,
+    },
+    brief: {
+      type: 'object',
+      description: 'What you know for a from-scratch draft. Empty strings for what is still missing.',
+      properties: {
+        who: str('Who is in it, and whose eyes it is seen through.'),
+        what_changes: str('What happens, and what is different by the end.'),
+        angle: str('What the author wants the reader to feel or notice, in their words.'),
+        specific: str('One detail only this author would put there.'),
+      },
+      required: ['who', 'what_changes', 'angle', 'specific'],
+      additionalProperties: false,
+    },
+    card_suggestions: {
+      type: 'array',
+      description: 'Bible cards for facts the author stated or your draft introduced. Empty if none.',
+      items: {
+        type: 'object',
+        properties: { kind: { type: 'string' }, subject: { type: 'string' }, body: { type: 'string' } },
+        required: ['kind', 'subject', 'body'],
+        additionalProperties: false,
+      },
+    },
+    new_section: {
+      type: 'object',
+      description: 'Only when the author asks for a new chapter or section: its label. Otherwise an empty label.',
+      properties: { label: { type: 'string' } },
+      required: ['label'],
+      additionalProperties: false,
+    },
+    save_idea: {
+      type: 'object',
+      description: 'Only when the author asks to save something as an idea: the idea in the author\'s own words. Otherwise an empty body.',
+      properties: { body: { type: 'string' } },
+      required: ['body'],
       additionalProperties: false,
     },
   },
-  required: ['reply', 'range_suggestion', 'make_proposal', 'proposal'],
+  required: ['reply', 'range_suggestion', 'make_proposal', 'proposal', 'brief', 'card_suggestions', 'new_section', 'save_idea'],
   additionalProperties: false,
 };
 
-const TASK = `# Task
+const task = (kinds: string[], sectionEmpty: boolean) => `# Task
 Answer the author's message in conversation, as a collaborator who has read everything above.
-Keep the reply short: a few sentences, or a short list when they ask for options.
-Refer to paragraphs by their ¶ number. Ask one question when the author's intent is unclear.
-If the author asks for new or changed prose, set make_proposal to true and draft it in proposal.proposed. Use the paragraphs marked (target) as the range when there are any; otherwise pick the range from the ids above. The reply then says in one or two sentences what you changed, without repeating the prose.
-If the author gives vague feedback about existing text ("not digging how this scene ends") and nothing is marked (target), don't draft. Put the paragraphs you think they mean in range_suggestion, with a short reason, and in the reply ask what they want instead. The author can adjust the range before anything is written.
+Keep the reply short: a few sentences, or a short list when they ask for options. Refer to paragraphs by their ¶ number.
+
+Rewrites: if the author asks for changed prose, set make_proposal and draft it. Use the paragraphs marked (target) as the range when there are any; otherwise pick the range from the ids above. The reply says in one or two sentences what you changed, without repeating the prose.
+
+Vague feedback ("not digging how this scene ends") with nothing marked (target): don't draft. Put the paragraphs you think they mean in range_suggestion with a short reason, and ask what they want instead.
+
+New prose from scratch (a new scene, ${sectionEmpty ? 'this empty section, ' : ''}a first draft): first fill the brief from the bible, the interview and the chat so far.
+- If any part of the brief is missing and the author has not said to just draft, do not draft. Ask about one missing part, one question, in the reply. Never send a form.
+- When the brief is complete (or the author says "just draft it"), say so in one line and draft. Place it with at_start for an empty section or the start, or insert_after for a spot. There is no length limit: write what the scene needs.
+- If you drafted with gaps because the author said to, list the gaps in the continuity note.
+
+Bible: when the author states a fact, or your draft introduces a person, place or rule the bible lacks, suggest a card in card_suggestions. Allowed kinds: ${kinds.join(', ')}. The author decides; nothing is added until they do.
+New section: only when the author asks for a new chapter or section, give its label in new_section.
+Ideas: only when the author asks to save something as an idea, put it in save_idea in their words.
+Truth about what happened: proposals, card suggestions and new sections wait for the author's decision, so never say you added, created or changed them. Say you drafted a proposal, suggested a card, or offered the section. Only a saved idea is done.
 Return JSON matching the schema.`;
 
 export default {
@@ -81,22 +141,26 @@ export default {
         return Array.from({ length: Math.max(1, b - a + 1) }, (_, i) => a + i);
       });
       const built = await buildContext(db, { projectId: project_id, sectionId: section_id, targetIds: selected_ids, mentions });
+      const kinds = CARD_KINDS[built.project.type] ?? [];
+      const sectionEmpty = !built.inSection.some((p) => p.kind === 'prose');
 
       const out = await generate(db, {
         system: built.system,
-        prompt: `${built.context}\n\n# Author's message\n${message}\n\n${TASK}`,
+        prompt: `${built.context}\n\n# Author's message\n${message}\n\n${task(kinds, sectionEmpty)}`,
         schema: OUTPUT_SCHEMA,
         validate: Output,
       });
 
       // A proposal is kept only if its range is real prose in this section.
       let revision = null;
+      let brief = null;
       const proposed = out.proposal.proposed.map((b) => ({ body: b.body.trim() })).filter((b) => b.body);
       if (out.make_proposal && proposed.length) {
         const p = out.proposal;
         const range = spanRange(built.inSection, p.range_ids);
         const after = built.inSection.find((x) => x.id === p.insert_after)?.id ?? null;
-        if ((range.length || after) && range.every((x) => x.kind === 'prose')) {
+        const atStart = !range.length && !after && (p.at_start || sectionEmpty);
+        if ((range.length || after || atStart) && range.every((x) => x.kind === 'prose')) {
           const check = await bibleCheck(db, built, range, proposed, built.numbers);
           revision = await saveRevision(db, {
             projectId: project_id,
@@ -110,14 +174,54 @@ export default {
             check,
             section: built.inSection,
           });
+          // A from-scratch draft keeps the brief it was built from (spec 12).
+          if (!range.length && Object.values(out.brief).some((v) => v.trim())) brief = out.brief;
         }
       }
 
       // A range suggestion only counts prose paragraphs in this section, and never alongside a proposal.
       const suggested = revision ? [] : spanRange(built.inSection, out.range_suggestion.paragraph_ids).filter((x) => x.kind === 'prose');
-      const range_suggestion = suggested.length
-        ? { ids: suggested.map((x) => x.id), reason: out.range_suggestion.reason.trim().slice(0, 80) }
-        : null;
+      const range_suggestion = suggested.length ? { ids: suggested.map((x) => x.id), reason: out.range_suggestion.reason.trim().slice(0, 80) } : null;
+
+      // Card suggestions land as pending cards: Add or Not now in the bible.
+      const cards = [];
+      for (const c of out.card_suggestions) {
+        if (!kinds.includes(c.kind) || !c.body.trim()) continue;
+        const { data, error } = await db
+          .from('bible_cards')
+          .insert({
+            project_id,
+            kind: c.kind,
+            subject: c.subject.trim() || null,
+            body: c.body.trim(),
+            status: 'pending',
+            origin: 'chat_suggestion',
+            thread_state: c.kind === 'thread' ? 'open' : null,
+            planted_section_id: c.kind === 'thread' ? section_id : null,
+          })
+          .select('*')
+          .single();
+        if (error) throw new Error(error.message);
+        cards.push(data);
+      }
+
+      const new_section = out.new_section.label.trim() ? { label: out.new_section.label.trim().slice(0, 200) } : null;
+
+      // An idea is the author's own words, so it is saved right away; the client offers Undo.
+      let idea = null;
+      if (out.save_idea.body.trim()) {
+        const { data, error } = await db.from('ideas').insert({ body: out.save_idea.body.trim(), project_id }).select('*').single();
+        if (error) throw new Error(error.message);
+        idea = data;
+      }
+
+      const meta: Record<string, unknown> = {};
+      if (revision) meta.revision_id = revision.id;
+      else if (range_suggestion) meta.range_suggestion = range_suggestion;
+      if (brief) meta.brief = brief;
+      if (cards.length) meta.card_ids = cards.map((c) => c.id);
+      if (new_section) meta.new_section = new_section;
+      if (idea) meta.idea_id = idea.id;
 
       // Saved only after a good reply, so a failed call leaves no half-finished exchange.
       const now = Date.now();
@@ -125,12 +229,12 @@ export default {
         .from('chat_messages')
         .insert([
           { project_id, role: 'user', body: message, meta: selected_ids?.length ? { selected_ids } : {}, created_at: new Date(now).toISOString() },
-          { project_id, role: 'assistant', body: out.reply, meta: revision ? { revision_id: revision.id } : range_suggestion ? { range_suggestion } : {}, created_at: new Date(now + 1).toISOString() },
+          { project_id, role: 'assistant', body: out.reply, meta, created_at: new Date(now + 1).toISOString() },
         ])
         .select('*');
       if (error) throw new Error(error.message);
 
-      return Response.json({ messages: rows, revision, range_suggestion });
+      return Response.json({ messages: rows, revision, range_suggestion, cards, new_section, idea });
     } catch (e) {
       if (e instanceof AiError) return Response.json({ error: e.code }, { status: e.status });
       console.error('chat', e);

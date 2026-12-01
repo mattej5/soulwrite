@@ -3,6 +3,8 @@ import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, Text, Tex
 
 import { Icon, icons } from '@/components/ui';
 import { MicButton } from '@/components/mic';
+import { deleteIdea } from '@/lib/ideas';
+import { supabase } from '@/lib/supabase';
 import { useWorkspace } from '@/lib/workspace';
 import { useAiGate } from '@/lib/ai-gate';
 import { loadChat, sendChat, type ChatMessage } from '@/lib/ai';
@@ -17,10 +19,13 @@ type Props = {
   onRevision: (r: Revision) => void;
   onRangeSuggestion: (s: RangeSuggestion, message: string) => void;
   onShowRevision: (id: string) => void;
+  onOpenBible: () => void;
+  onSectionAdded: (id: string) => void;
+  onNotice: (n: { text: string; action?: string; onAction?: () => void }) => void;
 };
 
-export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevision, onRangeSuggestion, onShowRevision }: Props) {
-  const { revisions } = useWorkspace();
+export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevision, onRangeSuggestion, onShowRevision, onOpenBible, onSectionAdded, onNotice }: Props) {
+  const { revisions, mergeCards, addSection } = useWorkspace();
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState<string | null>(null);
@@ -46,21 +51,38 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
     setDraft('');
     setError(null);
     try {
-      const { messages: added, revision, range_suggestion } = await sendChat({
+      const { messages: added, revision, range_suggestion, cards, idea } = await sendChat({
         project_id: projectId,
         section_id: sectionId,
         message,
         selected_ids: selectedIds.length ? selectedIds : undefined,
       });
       setMessages((m) => [...(m ?? []), ...added]);
+      if (cards.length) mergeCards(cards);
       if (revision) onRevision(revision);
       else if (range_suggestion) onRangeSuggestion(range_suggestion, message);
+      if (idea) {
+        onNotice({
+          text: 'Saved to Ideas.',
+          action: 'Undo',
+          onAction: () => {
+            deleteIdea(idea.id).catch(() => {});
+          },
+        });
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not send.');
       setDraft(message);
     } finally {
       setPending(null);
     }
+  }
+
+  // A new-section offer is answered once; the answer is stored on the message.
+  function decide(m: ChatMessage) {
+    const meta = { ...m.meta, new_section: { ...(m.meta.new_section as object), decided: true } };
+    setMessages((ms) => (ms ?? []).map((x) => (x.id === m.id ? { ...x, meta } : x)));
+    supabase?.from('chat_messages').update({ meta }).eq('id', m.id).then(() => {});
   }
 
   const shown: ChatMessage[] = [
@@ -105,6 +127,36 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
                   <Text style={[styles.meta, styles.link, { marginTop: 0 }]}>Mark these paragraphs</Text>
                 </Pressable>
               ) : null}
+              {item.meta.brief ? <BriefNote brief={item.meta.brief as Brief} /> : null}
+              {Array.isArray(item.meta.card_ids) && item.meta.card_ids.length ? (
+                <Pressable accessibilityRole="button" onPress={onOpenBible} style={styles.metaRow}>
+                  <View style={styles.metaDot} />
+                  <Text style={[styles.meta, styles.link, { marginTop: 0 }]}>
+                    {item.meta.card_ids.length === 1 ? '1 card to review in the bible' : `${item.meta.card_ids.length} cards to review in the bible`}
+                  </Text>
+                </Pressable>
+              ) : null}
+              {item.meta.new_section && !(item.meta.new_section as { decided?: boolean }).decided ? (
+                <View style={styles.offer}>
+                  <Text style={styles.offerText}>Add “{(item.meta.new_section as { label: string }).label}”?</Text>
+                  <View style={{ flexDirection: 'row', gap: space.sm }}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={async () => {
+                        const s = await addSection((item.meta.new_section as { label: string }).label);
+                        decide(item);
+                        if (s) onSectionAdded(s.id);
+                      }}
+                      style={[styles.offerButton, styles.offerYes]}>
+                      <Text style={[styles.offerButtonText, { color: colors.paper }]}>Add</Text>
+                    </Pressable>
+                    <Pressable accessibilityRole="button" onPress={() => decide(item)} style={styles.offerButton}>
+                      <Text style={styles.offerButtonText}>Not now</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
+              {item.meta.idea_id ? <Text style={styles.meta}>Saved to Ideas</Text> : null}
               {Array.isArray(item.meta.selected_ids) && item.meta.selected_ids.length ? (
                 <Text style={[styles.meta, styles.userMeta]}>
                   {item.meta.selected_ids.length === 1 ? 'About 1 selected paragraph' : `About ${item.meta.selected_ids.length} selected paragraphs`}
@@ -154,6 +206,34 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
   );
 }
 
+type Brief = { who: string; what_changes: string; angle: string; specific: string };
+
+// The brief a from-scratch draft was built from (spec 12), folded by default.
+function BriefNote({ brief }: { brief: Brief }) {
+  const [open, setOpen] = useState(false);
+  const rows: [string, string][] = [
+    ['Who', brief.who],
+    ['What changes', brief.what_changes],
+    ['Angle', brief.angle],
+    ['Specific', brief.specific],
+  ];
+  return (
+    <View style={{ marginTop: space.sm }}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((v) => !v)}>
+        <Text style={[styles.meta, styles.link, { marginTop: 0 }]}>{open ? 'Hide the brief' : 'Drafted from this brief'}</Text>
+      </Pressable>
+      {open
+        ? rows.map(([k, v]) => (
+            <Text key={k} style={styles.briefRow}>
+              <Text style={{ fontFamily: fonts.sansBold }}>{k}: </Text>
+              {v.trim() || 'not given'}
+            </Text>
+          ))
+        : null}
+    </View>
+  );
+}
+
 // Open proposals link to their card; decided ones just say what happened.
 function RevisionLink({ status, onShow }: { status?: Revision['status']; onShow: () => void }) {
   if (!status) return null;
@@ -169,6 +249,12 @@ function RevisionLink({ status, onShow }: { status?: Revision['status']; onShow:
 }
 
 const styles = StyleSheet.create({
+  briefRow: { fontFamily: fonts.sans, fontSize: 13, lineHeight: 19, color: colors.ink2, marginTop: 2 },
+  offer: { marginTop: space.sm, gap: space.sm, padding: space.sm, borderRadius: radius.control, backgroundColor: colors.glowBg },
+  offerText: { fontFamily: fonts.sansMedium, fontSize: 14, color: colors.ink },
+  offerButton: { minHeight: 36, paddingHorizontal: space.md, justifyContent: 'center', borderRadius: radius.chip, borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: colors.surface },
+  offerYes: { backgroundColor: colors.ink, borderColor: colors.ink },
+  offerButtonText: { fontFamily: fonts.sansMedium, fontSize: 14, color: colors.ink },
   link: { textDecorationLine: 'underline' },
   wrap: { flex: 1, backgroundColor: colors.surface },
   list: { padding: space.lg, gap: space.md, flexGrow: 1 },

@@ -115,6 +115,8 @@ type WorkspaceState = {
   deleteCard: (id: string) => Promise<void>;
   revisions: Revision[];
   addRevision: (r: Revision) => void;
+  // Pending cards from chat suggestions (spec 12).
+  mergeCards: (cards: BibleCard[]) => void;
   keepRevision: (id: string) => Promise<boolean>;
   tossRevision: (id: string) => Promise<boolean>;
   undoRevision: (id: string) => Promise<boolean>;
@@ -358,6 +360,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
   }, []);
 
   const addRevision = useCallback((r: Revision) => setRevisions((rs) => [...rs.filter((x) => x.id !== r.id), r]), []);
+  const mergeCards = useCallback((cs: BibleCard[]) => setCards((old) => [...old.filter((c) => !cs.some((x) => x.id === c.id)), ...cs]), []);
 
   const reloadCards = useCallback(async () => {
     const { data, error } = await db().from('bible_cards').select('*').eq('project_id', projectId).order('created_at');
@@ -468,6 +471,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
     deleteCard,
     revisions,
     addRevision,
+    mergeCards,
     keepRevision: (id) => decide('keep_revision', id),
     tossRevision: (id) => decide('toss_revision', id),
     undoRevision: (id) => decide('undo_revision', id),
