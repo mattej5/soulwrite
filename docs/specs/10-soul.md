@@ -42,10 +42,13 @@ Specifics have no signal yet. A later version can ask the bible check to flag ge
 - Screen readers: a kept paragraph has the hint "Kept from a proposal. Not edited yet."
 - No label, toast or count. Over a chapter, the author sees how much of the page is still the AI's.
 
-### 2. Fingerprint strip (next)
+### 2. Fingerprint strip (prototype, built)
 
-- A thin vertical strip beside the chapter, one tick per prose paragraph: ink for written by you, ink with an ochre edge for edited by you, ochre for kept as it was.
-- Tapping an ochre tick scrolls to that paragraph.
+- A 6 px strip at the right edge of the manuscript, one tick per prose paragraph in order: neutral grey for written by you, grey with an ochre edge for edited by you, ochre for kept as it was.
+- It appears only once the section holds text from a Keep. A section the author wrote alone shows no strip.
+- Short chapters stack the ticks at the top, 16 px apart. Long chapters compress them to fit the strip's height.
+- Tapping an ochre tick scrolls to that paragraph. Grey ticks are not interactive.
+- Screen readers get one button per ochre tick: "Paragraph N, kept as it was. Go to it."
 - The strip has no total, legend count or percentage.
 
 ### 3. Ember on the angle (later)

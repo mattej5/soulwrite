@@ -128,6 +128,11 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
     if (index >= 0) list.current?.scrollToIndex({ index, viewPosition: 0.3, animated: true });
   }, [focusParagraphId, items]);
 
+  const goTo = (id: string) => {
+    const index = items.findIndex((it) => it.type === 'p' && it.p.id === id);
+    if (index >= 0) list.current?.scrollToIndex({ index, viewPosition: 0.3, animated: true });
+  };
+
   // Web keyboard: with one live proposal on screen, → keeps and ← tosses.
   const live = open.filter((r) => !isStale(r, byId));
   const only = live.length === 1 ? live[0] : null;
@@ -174,6 +179,7 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
   }
 
   return (
+    <View style={{ flex: 1 }}>
     <FlatList
       ref={list}
       data={items}
@@ -263,6 +269,59 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
         );
       }}
     />
+    <Fingerprint paragraphs={paragraphs} keptIds={keptIds} numbers={numbers} onGo={goTo} />
+    </View>
+  );
+}
+
+type Hand = 'written' | 'edited' | 'kept';
+
+// docs/specs/10-soul.md, "Fingerprint strip": one tick per prose paragraph, top to bottom.
+// It appears once AI text is in the section. No totals, no percentages.
+function Fingerprint({
+  paragraphs,
+  keptIds,
+  numbers,
+  onGo,
+}: {
+  paragraphs: Paragraph[];
+  keptIds: Set<string>;
+  numbers: Map<string, number>;
+  onGo: (id: string) => void;
+}) {
+  const [height, setHeight] = useState(0);
+  const prose = paragraphs.filter((p) => p.kind === 'prose');
+  const hand = (p: Paragraph): Hand => (!keptIds.has(p.id) ? 'written' : p.version === 1 ? 'kept' : 'edited');
+  if (!prose.some((p) => keptIds.has(p.id))) return null;
+
+  // Short chapters stack at the top; long ones compress to fit the strip.
+  const slot = Math.min(16, height / Math.max(prose.length, 1));
+  const tick = Math.max(2, slot - 3);
+  return (
+    <View
+      style={styles.strip}
+      onLayout={(e) => setHeight(e.nativeEvent.layout.height)}
+      accessibilityLabel="Who wrote each paragraph"
+      pointerEvents="box-none">
+      {height
+        ? prose.map((p, i) => {
+            const h = hand(p);
+            const style = [styles.tick, { top: i * slot, height: tick }, h === 'kept' ? styles.tickKept : h === 'edited' ? styles.tickEdited : styles.tickWritten];
+            return h === 'kept' ? (
+              <Pressable
+                key={p.id}
+                accessibilityRole="button"
+                accessibilityLabel={`Paragraph ${numbers.get(p.id) ?? ''}, kept as it was. Go to it.`}
+                onPress={() => onGo(p.id)}
+                hitSlop={{ left: 8, right: 8, top: 2, bottom: 2 }}
+                style={style}
+              />
+            ) : (
+              <View key={p.id} style={style} />
+            );
+          })
+        : null}
+    </View>
   );
 }
 
@@ -354,6 +413,11 @@ function Editor({ paragraph, compact, onSplit, onEmptyBackspace, onDone }: Edito
 }
 
 const styles = StyleSheet.create({
+  strip: { position: 'absolute', top: space.xl, bottom: space.xl, right: 6, width: 6 },
+  tick: { position: 'absolute', left: 0, right: 0, borderRadius: 2 },
+  tickWritten: { backgroundColor: colors.lineStrong },
+  tickEdited: { backgroundColor: colors.lineStrong, borderLeftWidth: 2, borderLeftColor: colors.glowRing },
+  tickKept: { backgroundColor: colors.glowRing },
   bodyWrap: { flex: 1 },
   wash: {
     position: 'absolute',
