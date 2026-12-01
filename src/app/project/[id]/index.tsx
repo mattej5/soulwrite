@@ -6,7 +6,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { BiblePanel } from '@/components/bible';
 import { ChatPanel } from '@/components/chat';
 import { Manuscript } from '@/components/manuscript';
+import * as Clipboard from 'expo-clipboard';
+
 import { propose } from '@/lib/ai';
+import { loadBannedWords } from '@/lib/projects';
 import { kindLabel } from '@/components/bible';
 import { Button, Chip, Dialog, ErrorBanner, Field, Icon, IconButton, Toast, icons } from '@/components/ui';
 import { templates } from '@/lib/templates';
@@ -32,6 +35,21 @@ export default function Workspace() {
   // Set when the agent picked the range (vague feedback); cleared with the selection.
   const [suggestion, setSuggestion] = useState<{ reason: string; intent: string; key: string } | null>(null);
   const [writing, setWriting] = useState(false);
+  const [banned, setBanned] = useState<string[]>([]);
+  const [check, setCheck] = useState<'dash' | 'banned' | null>(null);
+  const shortPost = project?.type === 'short_post';
+  const projectId = project?.id;
+
+  useEffect(() => {
+    if (!projectId || !shortPost) return;
+    let live = true;
+    loadBannedWords(projectId)
+      .then((b) => live && setBanned(b.map((w) => w.trim()).filter(Boolean)))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [projectId, shortPost]);
 
   const clearToast = useCallback(() => setToast(null), []);
   const current = sections.find((s) => s.id === sectionId) ?? sections.find((s) => s.is_default_variant) ?? sections[0] ?? null;
@@ -96,6 +114,18 @@ export default function Workspace() {
   const openThreads = ws.cards.filter((c) => c.kind === 'thread' && c.status === 'active' && c.thread_state === 'open').length;
   const pendingCards = ws.cards.filter((c) => c.status === 'pending').length;
 
+  const plain = current
+    ? (ws.bySection.get(current.id) ?? [])
+        .filter((p) => p.kind === 'prose' && p.body.trim())
+        .map((p) => p.body)
+        .join('\n\n')
+    : '';
+  const dashRe = /(\u2014|\s--\s)/g;
+  const bannedRe = banned.length ? new RegExp(`\\b(${banned.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`, 'gi') : null;
+  const dashCount = (plain.match(dashRe) ?? []).length;
+  const bannedCount = bannedRe ? (plain.match(bannedRe) ?? []).length : 0;
+  const highlight = check === 'dash' ? dashRe : check === 'banned' ? bannedRe : null;
+
   if (loading || !project || !t) return <Skeleton />;
 
   const manuscript = current ? (
@@ -108,6 +138,7 @@ export default function Workspace() {
       onToggle={toggle}
       focusRevisionId={focusRev}
       focusParagraphId={focusPara}
+      highlight={highlight}
       glow={Boolean(suggestion && selected.length)}
       onDecided={(r, action) =>
         setToast({
@@ -155,7 +186,35 @@ export default function Workspace() {
             ) : null}
           </Pressable>
         ) : null}
+        {shortPost ? (
+          <Button
+            label="Copy"
+            onPress={async () => {
+              await Clipboard.setStringAsync(plain);
+              setToast({ text: 'Copied as plain text.' });
+            }}
+            disabled={!plain}
+          />
+        ) : null}
       </View>
+
+      {project.length_target || shortPost ? (
+        <LengthBar
+          text={plain}
+          unit={project.length_unit ?? 'words'}
+          target={project.length_target}
+          checks={
+            shortPost
+              ? [
+                  { key: 'dash' as const, label: dashCount === 1 ? '1 em dash' : `${dashCount} em dashes`, count: dashCount },
+                  { key: 'banned' as const, label: bannedCount === 1 ? '1 banned word' : `${bannedCount} banned words`, count: bannedCount },
+                ]
+              : []
+          }
+          active={check}
+          onCheck={(k) => setCheck((c) => (c === k ? null : k))}
+        />
+      ) : null}
 
       <KeyboardAvoidingView style={styles.body} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {wide && !t.singleSection ? (
@@ -274,6 +333,58 @@ export default function Workspace() {
         }}
       />
     </SafeAreaView>
+  );
+}
+
+type CheckChip = { key: 'dash' | 'banned'; label: string; count: number };
+
+function LengthBar({
+  text,
+  unit,
+  target,
+  checks,
+  active,
+  onCheck,
+}: {
+  text: string;
+  unit: 'words' | 'characters';
+  target: number | null;
+  checks: CheckChip[];
+  active: 'dash' | 'banned' | null;
+  onCheck: (k: 'dash' | 'banned') => void;
+}) {
+  // A lone dash or symbol is not a word.
+  const count = unit === 'words' ? (text.match(/\S+/g) ?? []).filter((w) => /[A-Za-z0-9\u00C0-\uFFFF]/.test(w) && !/^[\u2014\u2013-]+$/.test(w)).length : text.length;
+  const over = target !== null && count > target;
+  const share = target ? Math.min(1, count / target) : 0;
+  return (
+    <View style={styles.lengthBar}>
+      <View style={{ flex: 1, gap: 6, minWidth: 160 }}>
+        <Text style={[styles.lengthText, over && { color: colors.deleteFg }]} accessibilityLiveRegion="polite">
+          {target ? `${count} of ${target} ${unit}` : `${count} ${unit}`}
+          {over ? ` · ${count - target!} over` : ''}
+        </Text>
+        {target ? (
+          <View style={styles.lengthTrack}>
+            <View style={[styles.lengthFill, { width: `${share * 100}%` }, over && { backgroundColor: colors.deleteFg }]} />
+          </View>
+        ) : null}
+      </View>
+      {checks.map((c) => (
+        <Pressable
+          key={c.key}
+          accessibilityRole="button"
+          accessibilityState={{ selected: active === c.key, disabled: !c.count }}
+          accessibilityHint="Marks each one in the text"
+          disabled={!c.count}
+          onPress={() => onCheck(c.key)}
+          style={[styles.checkChip, c.count ? styles.checkChipHit : null, active === c.key && styles.checkChipOn]}>
+          <Text style={[styles.checkChipText, c.count ? { color: colors.deleteFg } : null, active === c.key && { color: colors.paper }]}>
+            {c.label}
+          </Text>
+        </Pressable>
+      ))}
+    </View>
   );
 }
 
@@ -495,6 +606,23 @@ function Skeleton() {
 }
 
 const styles = StyleSheet.create({
+  lengthBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  lengthText: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.ink2, fontVariant: ['tabular-nums'] },
+  lengthTrack: { height: 4, borderRadius: 2, backgroundColor: colors.sunk, overflow: 'hidden' },
+  lengthFill: { height: 4, backgroundColor: colors.accent },
+  checkChip: { minHeight: 32, justifyContent: 'center', paddingHorizontal: space.md, borderRadius: radius.chip, borderWidth: 1, borderColor: colors.line },
+  checkChipHit: { borderColor: colors.deleteFg, backgroundColor: colors.deleteBg },
+  checkChipOn: { backgroundColor: colors.deleteFg, borderColor: colors.deleteFg },
+  checkChipText: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.muted },
   cardToasts: { position: 'absolute', left: space.lg, right: space.lg, bottom: 24, gap: space.sm, alignItems: 'center' },
   cardToast: {
     width: '100%',

@@ -57,7 +57,8 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
   }
 
   const shown: ChatMessage[] = [
-    ...(messages ?? []),
+    // Interview replies with no follow-up have an empty body; their cards live on the interview screen.
+    ...(messages ?? []).filter((m) => m.body.trim()),
     ...(pending ? [{ id: 'pending', project_id: projectId, role: 'user' as const, body: pending, meta: {}, created_at: '' }] : []),
   ];
 
@@ -83,6 +84,7 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
           }
           renderItem={({ item }) => (
             <View style={[styles.bubble, item.role === 'user' ? styles.user : styles.assistant]}>
+              {typeof item.meta.question === 'string' ? <Text style={[styles.meta, styles.userMeta, { marginTop: 0 }]}>{item.meta.question}</Text> : null}
               <Text style={[styles.text, item.role === 'user' && styles.userText]} selectable>
                 {item.body}
               </Text>

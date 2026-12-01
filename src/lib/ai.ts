@@ -74,6 +74,30 @@ export async function propose(input: {
   return (await invoke<{ revision: Revision }>('propose', input)).revision;
 }
 
+export type CardSuggestion = { kind: string; subject: string | null; body: string };
+
+export async function loadInterview(projectId: string): Promise<ChatMessage[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from('chat_messages')
+    .select('*')
+    .eq('project_id', projectId)
+    .not('meta->interview_step', 'is', null)
+    .order('created_at');
+  if (error) throw error;
+  return data as ChatMessage[];
+}
+
+export async function answerInterview(input: {
+  project_id: string;
+  step: number;
+  question: { key: string; ask: string; makesCards: string[] };
+  answer: string;
+  follow_up_used: boolean;
+}) {
+  return invoke<{ messages: ChatMessage[]; follow_up: string; cards: CardSuggestion[] }>('interview', input);
+}
+
 export async function aiStatus(): Promise<{ access: boolean; limit: number; calls: number }> {
   if (!supabase) return { access: false, limit: 0, calls: 0 };
   const today = new Date().toISOString().slice(0, 10);

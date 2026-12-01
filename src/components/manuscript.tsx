@@ -18,6 +18,8 @@ type Props = {
   focusParagraphId: string | null;
   // The agent picked the range: taps adjust it, and the neighbours offer "+ Tap to add".
   glow: boolean;
+  // Short post checks: hits of this pattern (one capture group) are marked in the text.
+  highlight?: RegExp | null;
   onDecided: (r: Revision, action: 'keep' | 'toss') => void;
   onRedo: (r: Revision) => void;
 };
@@ -60,7 +62,7 @@ function layout(paragraphs: Paragraph[], revisions: Revision[]): Item[] {
 
 const DOUBLE_TAP_MS = 300;
 
-export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onToggle, focusRevisionId, focusParagraphId, glow, onDecided, onRedo }: Props) {
+export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onToggle, focusRevisionId, focusParagraphId, glow, highlight = null, onDecided, onRedo }: Props) {
   const { bySection, numbers, saveParagraph, insertParagraphs, deleteParagraph, revisions, keepRevision, tossRevision } = useWorkspace();
   const paragraphs = useMemo(() => bySection.get(sectionId) ?? [], [bySection, sectionId]);
   const [editing, setEditing] = useState<string | null>(null);
@@ -238,7 +240,7 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
                 onPress={(e) => (glow && item.kind === 'prose' ? onToggle(item.id) : tap(item, e.timeStamp))}
                 accessibilityHint={glow ? (on ? 'Tap to remove from the range' : 'Tap to add to the range') : clickToEdit ? 'Click to edit' : 'Double-tap to edit'}>
                 {near ? <Text style={styles.nearHint}>+ Tap to add</Text> : null}
-                <ParagraphText p={item} compact={compact} />
+                <ParagraphText p={item} compact={compact} highlight={highlight} />
               </Pressable>
             )}
           </View>
@@ -248,10 +250,27 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
   );
 }
 
-function ParagraphText({ p, compact }: { p: Paragraph; compact: boolean }) {
+function ParagraphText({ p, compact, highlight }: { p: Paragraph; compact: boolean; highlight: RegExp | null }) {
   const size = compact ? styles.proseCompact : null;
   if (p.kind === 'break') return <Text style={styles.break}>⁂</Text>;
   if (p.kind === 'note') return <Text style={[styles.prose, size, styles.note]}>{p.body}</Text>;
+  if (highlight && p.body) {
+    // split with one capture group puts the hits at odd indexes.
+    const parts = p.body.split(highlight);
+    return (
+      <Text style={[styles.prose, size]}>
+        {parts.map((part, i) =>
+          i % 2 ? (
+            <Text key={i} style={styles.hit}>
+              {part}
+            </Text>
+          ) : (
+            part
+          ),
+        )}
+      </Text>
+    );
+  }
   return <Text style={[styles.prose, size, !p.body && styles.blank]}>{p.body || ' '}</Text>;
 }
 
@@ -296,6 +315,7 @@ function Editor({ paragraph, compact, onSplit, onEmptyBackspace, onDone }: Edito
 }
 
 const styles = StyleSheet.create({
+  hit: { backgroundColor: colors.deleteBg, color: colors.deleteFg },
   near: { borderWidth: 1, borderStyle: 'dashed', borderColor: colors.glowRing, borderRadius: radius.control },
   nearHint: { fontFamily: fonts.sansMedium, fontSize: 12, color: colors.accent, marginBottom: 2 },
   list: { paddingTop: space.xxl, paddingRight: space.xxxl, paddingLeft: space.sm, paddingBottom: 160 },

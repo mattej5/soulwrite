@@ -31,15 +31,19 @@ export async function listProjects(): Promise<ProjectSummary[]> {
   }));
 }
 
-export async function createProject(type: ProjectType, title: string): Promise<string> {
+export async function createProject(
+  type: ProjectType,
+  title: string,
+  length?: { target: number | null; unit: 'words' | 'characters' },
+): Promise<string> {
   const t = templates[type];
   const { data, error } = await db()
     .from('projects')
     .insert({
       type,
       title: title.trim(),
-      length_target: t.lengthTarget?.default ?? null,
-      length_unit: t.lengthTarget?.unit ?? null,
+      length_target: length ? length.target : (t.lengthTarget?.default ?? null),
+      length_unit: length?.unit ?? t.lengthTarget?.unit ?? null,
     })
     .select('id')
     .single();
@@ -81,3 +85,14 @@ function relativeDay(iso: string): string {
 }
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+
+// The project's override profile wins over the default one.
+export async function loadBannedWords(projectId: string): Promise<string[]> {
+  const { data, error } = await db()
+    .from('voice_profiles')
+    .select('project_id, banned_words')
+    .or(`project_id.is.null,project_id.eq.${projectId}`);
+  if (error) throw error;
+  const rows = data as { project_id: string | null; banned_words: string[] }[];
+  return (rows.find((r) => r.project_id === projectId) ?? rows.find((r) => r.project_id === null))?.banned_words ?? [];
+}

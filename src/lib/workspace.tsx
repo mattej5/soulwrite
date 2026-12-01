@@ -87,6 +87,7 @@ export type NewCard = {
   body: string;
   author_owned: boolean;
   thread_state?: 'open' | 'paid_off' | null;
+  origin?: 'author' | 'interview';
 };
 
 type WorkspaceState = {
@@ -99,6 +100,7 @@ type WorkspaceState = {
   error: string | null;
   clearError: () => void;
   reload: () => Promise<void>;
+  updateProject: (patch: Partial<Project>) => Promise<void>;
   saveParagraph: (id: string, body: string) => Promise<void>;
   insertParagraphs: (sectionId: string, afterId: string | null, bodies: string[]) => Promise<Paragraph[]>;
   deleteParagraph: (id: string) => Promise<Paragraph | null>;
@@ -303,7 +305,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
       guard(async () => {
         const { data, error } = await db()
           .from('bible_cards')
-          .insert({ ...card, project_id: projectId, origin: 'author' })
+          .insert({ origin: 'author', ...card, project_id: projectId })
           .select('*')
           .single();
         if (error) throw error;
@@ -330,6 +332,16 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
         if (error) throw error;
       }, undefined),
     [guard],
+  );
+
+  const updateProject = useCallback(
+    (patch: Partial<Project>) =>
+      guard(async () => {
+        setProject((p) => (p ? { ...p, ...patch } : p));
+        const { error } = await db().from('projects').update(patch).eq('id', projectId);
+        if (error) throw error;
+      }, undefined),
+    [guard, projectId],
   );
 
   const refreshSection = useCallback(async (sectionId: string) => {
@@ -410,6 +422,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
     error,
     clearError: () => setError(null),
     reload,
+    updateProject,
     saveParagraph,
     insertParagraphs,
     deleteParagraph,
