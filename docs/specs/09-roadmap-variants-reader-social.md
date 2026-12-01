@@ -132,6 +132,27 @@ No free text keeps moderation small: there's no harassment text, spam or slurs t
 - v2 sends only the alt text and caption as context ("[Image: …]"), never the pixels.
 - Later: optional AI art (for example a scene illustration from Gemini), with the same keep/toss approval as prose.
 
+## 6. Loose ideas (unplaced story ideas)
+
+A place for ideas the author wants in the story but can't place yet: a line of dialogue, an image, a twist, a scene fragment.
+
+Name: "Loose ideas", not "story beats". Writers use "beat" for an event at a fixed point in the plot, and these ideas have no point yet.
+
+Data:
+- Add `idea` to `card_kind`. An idea is a bible card with `status = 'active'`, `origin = 'author'`, a short `subject` and the idea in `body`.
+- When an idea is used, set `status = 'archived'` and `source_revision_id` to the revision that placed it. Undo on that revision restores the card through `bible_history`, like any other card change.
+
+Context: ideas are NOT sent in the normal prompt. An idea is a possibility, not a fact, and the model must not treat it as canon.
+
+UI:
+- A new "Ideas" tab in the bible, for long-form templates only. Ideas list newest first, with "Used" ideas collapsed at the end.
+- Quick capture: "+ Idea" in the bible, and in chat "save this as an idea" makes a pending card (same flow as other chat card suggestions).
+- Each idea has a "Find a spot" button. It calls `place-idea`.
+
+`place-idea` (Edge Function): input `{project_id, card_id}`. It reads the idea, the section list, and a short summary of each section. It returns up to 3 spots `{section_id, insert_after, reason}`, each reason max 100 chars. The author picks one. The app then calls `propose` with `insert_after` and the idea as the intent. Nothing is drafted before the author picks.
+
+Not in scope: ranking ideas, auto-placing, sharing ideas with readers.
+
 ## Future tables (sketch, v2)
 
 ```
@@ -157,4 +178,5 @@ Paragraph keys in editions are stable snapshot keys, not live paragraph ids. Res
 | B | Image paragraphs in the editor; editions; reader view; Unlisted links | A |
 | C | Reactions, feedback phrases, author replies, the editor heat strip, block/hide/report | B |
 | D | Variant UI in the editor; Reader's choice; variant-scoped bible | A, B |
+| Ideas | The Ideas tab, quick capture, `place-idea` | v1 bible and `propose` (after Dec 9) |
 | E | A/B tests and results; follows and community; Public visibility with the age gate | C, D |
