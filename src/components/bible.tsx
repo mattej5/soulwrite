@@ -49,7 +49,8 @@ type Draft = {
 };
 
 export function BiblePanel() {
-  const { project, cards, addCard, updateCard, deleteCard, freshCards } = useWorkspace();
+  const { project, sections, cards, addCard, updateCard, deleteCard, freshCards } = useWorkspace();
+  const [showPaid, setShowPaid] = useState(false);
   const [tab, setTab] = useState<Tab>('all');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -127,7 +128,9 @@ export function BiblePanel() {
             </View>
           </View>
         ))}
-        {active.map((c) => (
+        {active
+          .filter((c) => tab !== 'threads' || showPaid || c.thread_state !== 'paid_off')
+          .map((c) => (
           <Pressable
             key={c.id}
             accessibilityRole="button"
@@ -140,9 +143,21 @@ export function BiblePanel() {
               pressed && styles.cardPressed,
             ]}>
             {freshCards.has(c.id) ? <Text style={styles.freshLabel}>Updated just now</Text> : null}
-            <CardBody card={c} type={project.type} />
+            <CardBody card={c} type={project.type} where={threadWhere(c, sections)} />
           </Pressable>
         ))}
+        {tab === 'threads' && active.some((c) => c.thread_state === 'paid_off') ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showPaid }}
+            onPress={() => setShowPaid((v) => !v)}
+            style={styles.paidToggle}>
+            <Text style={styles.paidToggleText}>
+              {showPaid ? 'Hide paid off' : `Paid off (${active.filter((c) => c.thread_state === 'paid_off').length})`}
+            </Text>
+            <Icon name={icons.down} size={16} color={colors.muted} />
+          </Pressable>
+        ) : null}
         {!pending.length && !active.length ? (
           <View style={styles.emptyBox}>
             <Text style={styles.emptyTitle}>No cards here yet.</Text>
@@ -228,9 +243,18 @@ export function BiblePanel() {
   );
 }
 
+const threadWhere = (c: BibleCard, sections: { id: string; label: string }[]) => {
+  if (c.kind !== 'thread') return null;
+  const label = (id: string | null) => sections.find((s) => s.id === id)?.label;
+  const planted = label(c.planted_section_id);
+  const paid = label(c.paid_section_id);
+  if (c.thread_state === 'paid_off') return paid ? `Paid off in ${paid}` : planted ? `Planted in ${planted}` : null;
+  return planted ? `Planted in ${planted}` : null;
+};
+
 const threadRank = (c: BibleCard) => (c.kind === 'thread' ? (c.thread_state === 'paid_off' ? 2 : 0) : 1);
 
-function CardBody({ card, type }: { card: BibleCard; type: string }) {
+function CardBody({ card, type, where }: { card: BibleCard; type: string; where?: string | null }) {
   return (
     <View style={{ gap: space.xs }}>
       <View style={styles.meta}>
@@ -247,11 +271,15 @@ function CardBody({ card, type }: { card: BibleCard; type: string }) {
       <Text style={styles.body} numberOfLines={card.kind === 'thread' && card.thread_state === 'paid_off' ? 2 : undefined}>
         {card.body}
       </Text>
+      {where ? <Text style={styles.where}>{where}</Text> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  where: { fontFamily: fonts.sans, fontSize: 12, color: colors.muted },
+  paidToggle: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 40, alignSelf: 'flex-start' },
+  paidToggleText: { fontFamily: fonts.sansMedium, fontSize: 14, color: colors.muted },
   fresh: { borderColor: colors.glowRing, borderWidth: 2, backgroundColor: colors.glowBg },
   freshLabel: { fontFamily: fonts.sansBold, fontSize: 12, color: colors.accentDeep, marginBottom: 2 },
   wrap: { flex: 1 },
