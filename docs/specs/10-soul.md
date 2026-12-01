@@ -1,0 +1,64 @@
+# 10 Soul
+
+SoulWrite exists to keep the author's soul in the writing. This spec defines soul, says how the app can see it, and sets the visual rules for showing it.
+
+## Definition
+
+Soul is the part of the writing only this author could have made. The app looks for three things:
+
+1. **Angle.** The author's stance on the characters, the world or the point. Stored as `author_owned` bible cards ("Your angle") and as the intent the author types for a rewrite.
+2. **Hand.** Words the author wrote or changed, as opposed to words the author accepted as they were.
+3. **Specifics.** Concrete details from the author's world: names, objects, places, sensory facts, rather than generic phrasing.
+
+Slop is the absence of all three: text accepted whole, generic, with no stance behind it.
+
+## Rules
+
+- **No score.** The app never shows a soul number, grade, percentage or streak. A number invites gaming and turns the interface into a judge.
+- **Show acts, not verdicts.** Every visual marks something the author did or did not do yet ("kept as it was", "edited by you"). None of them says the writing is good or bad.
+- **The interface never compliments itself or the author.** No "Nice!", no confetti, no "You're on fire". The change in the page is the feedback.
+- **Quiet by default.** Marks are low contrast and never cover text. Reduced motion removes every animation and keeps the static state.
+
+## Signals (v1)
+
+| Signal | Source today | Meaning |
+|---|---|---|
+| Kept as it was | paragraph id is in a `kept` revision's `result_ids` and its `version` is still 1 | AI words the author has not touched |
+| Edited by you | same, with `version` > 1 | AI words the author changed |
+| Written by you | any other prose paragraph | author's own words |
+| Angle | `bible_cards.author_owned = true` | the author's stance, locked |
+
+v2 moves "kept / edited / written" into a `paragraphs.source` column set by `keep_revision` and the author-edit trigger, so it survives undo, splits and imports without joining revisions. Until then the prototype derives it on the client.
+
+Specifics have no signal yet. A later version can ask the bible check to flag generic lines ("a sense of", "something about"), shown as notes, never as a score.
+
+## Moments
+
+### 1. Ink takes over (prototype, built)
+
+- A paragraph kept from a proposal and not yet edited carries a faint ochre wash and an ochre rule in the gutter.
+- The first author edit burns the wash off: it fades from left to right over 900 ms and the gutter rule shrinks to nothing. After that the paragraph looks like any other.
+- Reduced motion: the wash disappears with no animation.
+- Screen readers: a kept paragraph has the hint "Kept from a proposal. Not edited yet."
+- No label, toast or count. Over a chapter, the author sees how much of the page is still the AI's.
+
+### 2. Fingerprint strip (next)
+
+- A thin vertical strip beside the chapter, one tick per prose paragraph: ink for written by you, ink with an ochre edge for edited by you, ochre for kept as it was.
+- Tapping an ochre tick scrolls to that paragraph.
+- The strip has no total, legend count or percentage.
+
+### 3. Ember on the angle (later)
+
+- Locking a card as "Your angle" settles a small ember into its lock icon (600 ms, once).
+- Cards with an angle keep a faint warm edge in the bible.
+
+### 4. Keep starts the handover (later)
+
+- After Keep, the swipe or button animation ends with the new text still washed in ochre, so the next natural move is an edit.
+
+## Branding
+
+- Wordmark: "Soul" in a script face, "Write" in Literata. Test two or three script faces from Google Fonts at the title size and at 18 px.
+- The logo mark and app icon come from Gemini. Cursive does not survive at icon size, so the icon is a separate mark, not the wordmark.
+- The script face is for the wordmark only. It is never used for body text, buttons or labels.

@@ -30,23 +30,25 @@ async function fetchParagraphs(sectionIds: string[]): Promise<Paragraph[]> {
   }
 }
 
-type Loaded = { project: Project; sections: Section[]; cards: BibleCard[]; paragraphs: Paragraph[]; revisions: Revision[] };
+type Loaded = { project: Project; sections: Section[]; cards: BibleCard[]; paragraphs: Paragraph[]; revisions: Revision[]; kept: string[] };
 
 async function loadProject(projectId: string): Promise<Loaded | { error: string }> {
   try {
-    const [p, s, c, r] = await Promise.all([
+    const [p, s, c, r, k] = await Promise.all([
       db().from('projects').select('*').eq('id', projectId).single(),
       db().from('sections').select('*').eq('project_id', projectId).order('position'),
       db().from('bible_cards').select('*').eq('project_id', projectId).order('created_at'),
       db().from('revisions').select('*').eq('project_id', projectId).in('status', ['pending', 'stale']).order('created_at'),
+      db().from('revisions').select('result_ids').eq('project_id', projectId).eq('status', 'kept'),
     ]);
-    for (const x of [p, s, c, r]) if (x.error) throw x.error;
+    for (const x of [p, s, c, r, k]) if (x.error) throw x.error;
     const sections = s.data as Section[];
     return {
       project: p.data as Project,
       sections,
       cards: c.data as BibleCard[],
       revisions: r.data as Revision[],
+      kept: (k.data as { result_ids: string[] }[]).flatMap((x) => x.result_ids),
       paragraphs: await fetchParagraphs(sections.map((x) => x.id)),
     };
   } catch (e) {
@@ -121,6 +123,8 @@ type WorkspaceState = {
   dismissCardUpdate: (key: string) => void;
   // Cards changed by the last keeps; the bible shows them first with a ring for 60 seconds.
   freshCards: Set<string>;
+  // Paragraphs a keep created (docs/specs/10-soul.md). Untouched while their version is still 1.
+  keptIds: Set<string>;
   loadCardHistory: () => Promise<CardHistory[]>;
   restoreCard: (historyId: number) => Promise<boolean>;
 };
@@ -149,6 +153,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
   const [revisions, setRevisions] = useState<Revision[]>([]);
   const [cardUpdates, setCardUpdates] = useState<CardUpdate[]>([]);
   const [freshCards, setFreshCards] = useState<Set<string>>(new Set());
+  const [keptIds, setKeptIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -159,6 +164,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
       setSections(r.sections);
       setCards(r.cards);
       setRevisions(r.revisions);
+      setKeptIds(new Set(r.kept));
       setParagraphs(r.paragraphs);
     }
     setLoading(false);
@@ -400,12 +406,14 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
         }
         if (fn === 'keep_revision') {
           setStatus(id, { status: 'kept', result_ids: data.new_ids });
+          setKeptIds((k) => new Set([...k, ...(data.new_ids as string[])]));
           syncBible(id, data.new_ids);
         }
         else if (fn === 'toss_revision') setStatus(id, { status: 'tossed' });
         else setStatus(id, { status: data.reopened ? 'pending' : 'undone' });
         if (rev && fn !== 'toss_revision' && !data.reopened) await refreshSection(rev.section_id);
-        if (fn === 'undo_revision' && !data.reopened) {
+        if (fn === 'undo_revision' && !data.reopened && rev) {
+          setKeptIds((k) => new Set([...k].filter((x) => !rev.result_ids.includes(x))));
           setCardUpdates((us) => us.filter((u) => u.revisionId !== id));
           await reloadCards();
         }
@@ -466,6 +474,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
     cardUpdates,
     dismissCardUpdate: (key) => setCardUpdates((us) => us.filter((u) => u.key !== key)),
     freshCards,
+    keptIds,
     loadCardHistory,
     restoreCard,
   };

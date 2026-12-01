@@ -1,4 +1,5 @@
 import * as Haptics from 'expo-haptics';
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
@@ -64,7 +65,7 @@ function layout(paragraphs: Paragraph[], revisions: Revision[]): Item[] {
 const DOUBLE_TAP_MS = 300;
 
 export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onToggle, focusRevisionId, focusParagraphId, glow, highlight = null, onDecided, onRedo }: Props) {
-  const { bySection, numbers, saveParagraph, insertParagraphs, deleteParagraph, revisions, keepRevision, tossRevision } = useWorkspace();
+  const { bySection, numbers, saveParagraph, insertParagraphs, deleteParagraph, revisions, keepRevision, tossRevision, keptIds } = useWorkspace();
   const paragraphs = useMemo(() => bySection.get(sectionId) ?? [], [bySection, sectionId]);
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -229,6 +230,9 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
             ) : (
               <View style={styles.gutter} />
             )}
+            {/* The wash lives outside the editor swap so the burn-off plays after the edit is saved. */}
+            <View style={styles.bodyWrap}>
+            {item.kind === 'prose' ? <InkWash kept={keptIds.has(item.id) && item.version === 1} /> : null}
             {editing === item.id ? (
               <Editor
                 paragraph={item}
@@ -244,16 +248,45 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
               <Pressable
                 style={styles.body}
                 onPress={(e) => (glow && item.kind === 'prose' ? onToggle(item.id) : tap(item, e.timeStamp))}
-                accessibilityHint={glow ? (on ? 'Tap to remove from the range' : 'Tap to add to the range') : clickToEdit ? 'Click to edit' : 'Double-tap to edit'}>
+                accessibilityHint={[
+                  keptIds.has(item.id) && item.version === 1 ? 'Kept from a proposal. Not edited yet.' : '',
+                  glow ? (on ? 'Tap to remove from the range' : 'Tap to add to the range') : clickToEdit ? 'Click to edit' : 'Double-tap to edit',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}>
                 {near ? <Text style={styles.nearHint}>+ Tap to add</Text> : null}
                 <ParagraphText p={item} compact={compact} highlight={highlight} />
               </Pressable>
             )}
+            </View>
           </View>
         );
       }}
     />
   );
+}
+
+const BURN_MS = 900;
+
+// docs/specs/10-soul.md, "Ink takes over": kept-and-untouched text sits on an ochre wash.
+// The first edit burns it off left to right; after that the paragraph looks like any other.
+function InkWash({ kept }: { kept: boolean }) {
+  const reduced = useReducedMotion();
+  const gone = useSharedValue(kept ? 0 : 1);
+  const was = useRef(kept);
+
+  useEffect(() => {
+    if (kept) gone.set(0);
+    else if (was.current) gone.set(reduced ? 1 : withTiming(1, { duration: BURN_MS, easing: Easing.out(Easing.cubic) }));
+    was.current = kept;
+  }, [kept, reduced, gone]);
+
+  const style = useAnimatedStyle(() => ({
+    opacity: 1 - gone.value,
+    transform: [{ scaleX: 1 - gone.value }],
+  }));
+
+  return <Animated.View pointerEvents="none" style={[styles.wash, style]} />;
 }
 
 function ParagraphText({ p, compact, highlight }: { p: Paragraph; compact: boolean; highlight: RegExp | null }) {
@@ -321,6 +354,19 @@ function Editor({ paragraph, compact, onSplit, onEmptyBackspace, onDone }: Edito
 }
 
 const styles = StyleSheet.create({
+  bodyWrap: { flex: 1 },
+  wash: {
+    position: 'absolute',
+    top: 2,
+    bottom: 2,
+    left: -space.sm,
+    right: 0,
+    borderRadius: radius.control,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.glowRing,
+    backgroundColor: 'rgba(246, 226, 184, 0.45)',
+    transformOrigin: 'right',
+  },
   hit: { backgroundColor: colors.deleteBg, color: colors.deleteFg },
   near: { borderWidth: 1, borderStyle: 'dashed', borderColor: colors.glowRing, borderRadius: radius.control },
   nearHint: { fontFamily: fonts.sansMedium, fontSize: 12, color: colors.accent, marginBottom: 2 },
