@@ -27,6 +27,10 @@ export default function MainTabs() {
         options={{ title: 'Projects', tabBarIcon: ({ color }) => <Icon name={icons.projects} size={regular ? 22 : 20} color={String(color)} /> }}
       />
       <Tabs.Screen
+        name="ideas"
+        options={{ title: 'Ideas', tabBarIcon: ({ color }) => <Icon name={icons.idea} size={regular ? 22 : 20} color={String(color)} /> }}
+      />
+      <Tabs.Screen
         name="voice"
         options={{ title: 'Voice', tabBarIcon: ({ color }) => <Icon name={icons.voice} size={regular ? 22 : 20} color={String(color)} /> }}
       />

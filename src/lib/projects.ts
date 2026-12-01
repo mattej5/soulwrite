@@ -92,13 +92,8 @@ function relativeDay(iso: string): string {
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
-// The project's override profile wins over the default one.
-export async function loadBannedWords(projectId: string): Promise<string[]> {
-  const { data, error } = await db()
-    .from('voice_profiles')
-    .select('project_id, banned_words')
-    .or(`project_id.is.null,project_id.eq.${projectId}`);
+export async function loadBannedWords(): Promise<string[]> {
+  const { data, error } = await db().from('voice_profiles').select('banned_words').is('project_id', null).maybeSingle();
   if (error) throw error;
-  const rows = data as { project_id: string | null; banned_words: string[] }[];
-  return (rows.find((r) => r.project_id === projectId) ?? rows.find((r) => r.project_id === null))?.banned_words ?? [];
+  return (data?.banned_words as string[] | undefined) ?? [];
 }

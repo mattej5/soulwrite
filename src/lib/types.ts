@@ -86,3 +86,19 @@ export type CardHistory = {
 export type RangeSuggestion = { ids: string[]; reason: string };
 
 export type CardUpdate = { key: string; action: 'create' | 'update' | 'paid_off'; card: BibleCard; revisionId: string; at: number };
+
+export type IdeaKind = 'line' | 'scene' | 'twist' | 'image';
+
+export type Idea = {
+  id: string;
+  project_id: string | null;
+  body: string;
+  kind: IdeaKind | null;
+  archived: boolean;
+  created_at: string;
+  updated_at: string;
+  // Where it landed: one entry per kept revision that placed it.
+  uses: { revision_id: string; project_id: string; section_id: string; first_paragraph: string | null }[];
+};
+
+export type IdeaSpot = { section_id: string; section_label: string; insert_after: string; where: 'start' | 'middle' | 'end'; reason: string };

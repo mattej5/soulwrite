@@ -22,6 +22,10 @@ const MESSAGES: Record<string, string> = {
   range_not_prose: 'Only prose paragraphs can be rewritten. Leave scene breaks and notes out of the selection.',
 };
 
+export async function invokeFunction<T>(name: string, body: object): Promise<T> {
+  return invoke<T>(name, body);
+}
+
 async function invoke<T>(name: string, body: object): Promise<T> {
   if (!supabase) throw new Error('Supabase is not configured.');
   const { data, error } = await supabase.functions.invoke(name, { body });
@@ -70,6 +74,7 @@ export async function propose(input: {
   insert_after?: string | null;
   intent: string;
   source?: 'anchor' | 'vague';
+  idea_id?: string | null;
 }): Promise<Revision> {
   return (await invoke<{ revision: Revision }>('propose', input)).revision;
 }

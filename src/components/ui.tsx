@@ -16,6 +16,7 @@ export const icons = {
   close: { ios: 'xmark', android: 'close', web: 'close' },
   add: { ios: 'plus', android: 'add', web: 'add' },
   mic: { ios: 'mic', android: 'mic', web: 'mic' },
+  idea: { ios: 'lightbulb', android: 'lightbulb', web: 'lightbulb' },
   stop: { ios: 'stop.fill', android: 'stop', web: 'stop' },
   more: { ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' },
   lock: { ios: 'lock.fill', android: 'lock', web: 'lock' },

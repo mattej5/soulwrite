@@ -96,6 +96,7 @@ export async function saveRevision(
     check: Check;
     // The section's paragraphs, to match its quote style.
     section: Para[];
+    ideaId?: string | null;
   },
 ) {
   const curly = usesCurlyQuotes(r.section.map((p) => p.body));
@@ -114,6 +115,7 @@ export async function saveRevision(
       proposed,
       continuity_note: r.continuityNote.trim() || null,
       bible_check: r.check,
+      idea_id: r.ideaId ?? null,
     })
     .select('*')
     .single();

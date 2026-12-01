@@ -3,35 +3,30 @@ import { useCallback, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Button, Chip, Dialog, ErrorBanner, Field, Icon, StateView, icons } from '@/components/ui';
-import { listProjects, type ProjectSummary } from '@/lib/projects';
+import { Button, Dialog, ErrorBanner, Field, Icon, StateView, icons } from '@/components/ui';
 import { colors, fonts, radius, space } from '@/lib/theme';
-import { addSample, createOverride, deleteProfile, deleteSample, loadProfiles, updateProfile, wordCount, type Profile } from '@/lib/voice';
+import { addSample, deleteSample, loadProfile, updateProfile, wordCount, type Profile } from '@/lib/voice';
 
 const SAMPLE_MAX = 20000;
 
 export default function Voice() {
-  const [profiles, setProfiles] = useState<Profile[] | null>(null);
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // undefined while loading; null when the account has no profile yet.
+  const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<'sample' | 'override' | 'deleteOverride' | null>(null);
+  const [dialog, setDialog] = useState<'sample' | null>(null);
   const [newRule, setNewRule] = useState('');
   const [newWord, setNewWord] = useState('');
   const [sampleTitle, setSampleTitle] = useState('');
   const [sampleBody, setSampleBody] = useState('');
 
   const load = useCallback(() => {
-    Promise.all([loadProfiles(), listProjects()])
-      .then(([p, pr]) => {
-        setProfiles(p);
-        setProjects(pr);
-      })
+    loadProfile()
+      .then(setProfile)
       .catch((e) => setError(e instanceof Error ? e.message : 'Could not load your voice.'));
   }, []);
   useFocusEffect(load);
 
-  if (!profiles) {
+  if (profile === undefined) {
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
         {error ? (
@@ -45,9 +40,6 @@ export default function Voice() {
     );
   }
 
-  const base = profiles.find((p) => p.project_id === null) ?? null;
-  const profile = profiles.find((p) => p.id === selectedId) ?? base;
-
   if (!profile) {
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
@@ -56,9 +48,7 @@ export default function Voice() {
     );
   }
 
-  const title = (p: Profile) => (p.project_id ? (projects.find((x) => x.id === p.project_id)?.title ?? p.name) : 'Default');
-  const withoutOverride = projects.filter((x) => !profiles.some((p) => p.project_id === x.id));
-  const patch = (id: string, change: Partial<Profile>) => setProfiles((ps) => (ps ?? []).map((p) => (p.id === id ? { ...p, ...change } : p)));
+  const patch = (_id: string, change: Partial<Profile>) => setProfile((p) => (p ? { ...p, ...change } : p));
 
   // Local state first, then the database; a failure shows the error and reloads.
   async function save(fn: () => Promise<void>) {
@@ -94,12 +84,6 @@ export default function Voice() {
           Your voice
         </Text>
 
-        <View style={styles.profiles}>
-          {profiles.map((p) => (
-            <Chip key={p.id} label={title(p)} selected={p.id === profile.id} onPress={() => setSelectedId(p.id)} />
-          ))}
-          {withoutOverride.length && base ? <Chip label="+ Project override" onPress={() => setDialog('override')} /> : null}
-        </View>
 
         <Section label="Rules">
           {profile.rules.map((r, i) => (
@@ -195,9 +179,6 @@ export default function Voice() {
           <Button label="Paste a sample" onPress={() => setDialog('sample')} />
         </Section>
 
-        {profile.project_id ? (
-          <Button label="Delete this override" kind="danger" onPress={() => setDialog('deleteOverride')} style={{ alignSelf: 'flex-start' }} />
-        ) : null}
       </ScrollView>
 
       <Dialog visible={dialog === 'sample'} title="Paste a sample" onClose={() => setDialog(null)}>
@@ -228,44 +209,6 @@ export default function Voice() {
         <Button label="Cancel" onPress={() => setDialog(null)} />
       </Dialog>
 
-      <Dialog visible={dialog === 'override'} title="Override for a project" onClose={() => setDialog(null)}>
-        <ScrollView style={{ maxHeight: 320 }} contentContainerStyle={{ gap: space.xs }}>
-          {withoutOverride.map((x) => (
-            <Button
-              key={x.id}
-              label={x.title}
-              onPress={() => {
-                setDialog(null);
-                if (base)
-                  save(async () => {
-                    const p = await createOverride(base, x.id, x.title);
-                    setProfiles((ps) => [...(ps ?? []), p]);
-                    setSelectedId(p.id);
-                  });
-              }}
-            />
-          ))}
-        </ScrollView>
-        <Button label="Cancel" onPress={() => setDialog(null)} />
-      </Dialog>
-
-      <Dialog visible={dialog === 'deleteOverride'} title={`Delete the override for "${title(profile)}"?`} onClose={() => setDialog(null)}>
-        <Text style={styles.meta}>The project goes back to your default voice. The override’s samples are deleted. This can’t be undone.</Text>
-        <Button
-          label="Delete override"
-          kind="danger"
-          onPress={() => {
-            const id = profile.id;
-            setDialog(null);
-            setSelectedId(null);
-            save(async () => {
-              setProfiles((ps) => (ps ?? []).filter((p) => p.id !== id));
-              await deleteProfile(id);
-            });
-          }}
-        />
-        <Button label="Cancel" onPress={() => setDialog(null)} />
-      </Dialog>
     </SafeAreaView>
   );
 }

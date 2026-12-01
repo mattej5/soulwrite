@@ -91,7 +91,7 @@ export async function buildContext(
       supabase
         .from('voice_profiles')
         .select('id, project_id, rules, banned_words, notes, voice_samples(title, body)')
-        .or(`project_id.is.null,project_id.eq.${opts.projectId}`),
+        .is('project_id', null),
     ),
     fail<{ role: string; body: string }[]>(
       supabase.from('chat_messages').select('role, body').eq('project_id', opts.projectId).order('created_at', { ascending: false }).limit(12),
@@ -121,7 +121,8 @@ export async function buildContext(
     window = inSection.slice(-20);
   }
 
-  const profile = profiles.find((p) => p.project_id === opts.projectId) ?? profiles.find((p) => p.project_id === null);
+  // One voice per author; project refinements come from the Never list below.
+  const profile = profiles.find((p) => p.project_id === null);
   let budget = SAMPLES_TOTAL_WORDS;
   const samples: string[] = [];
   for (const s of (profile?.voice_samples ?? []).slice(0, 3)) {

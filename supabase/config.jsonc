@@ -519,6 +519,12 @@
       "verify_jwt": false,
       "import_map": "./functions/interview/deno.json",
       "entrypoint": "./functions/interview/index.ts"
+    },
+    "place-idea": {
+      "enabled": true,
+      "verify_jwt": false,
+      "import_map": "./functions/place-idea/deno.json",
+      "entrypoint": "./functions/place-idea/index.ts"
     }
   }
 }

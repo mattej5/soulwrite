@@ -1,6 +1,6 @@
-import { router } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BiblePanel, kindLabel } from '@/components/bible';
@@ -8,6 +8,7 @@ import { ChatPanel } from '@/components/chat';
 import { Manuscript } from '@/components/manuscript';
 import { MicButton } from '@/components/mic';
 import { useAiGate } from '@/lib/ai-gate';
+import { supabase } from '@/lib/supabase';
 import * as Clipboard from 'expo-clipboard';
 
 import { propose } from '@/lib/ai';
@@ -25,14 +26,17 @@ export default function Workspace() {
   const regular = width >= breakpoints.regular;
   const wide = width >= breakpoints.wide;
 
-  const [sectionId, setSectionId] = useState<string | null>(null);
+  // Links from Ideas: open a section, scroll to a paragraph, or place an idea after a paragraph.
+  const params = useLocalSearchParams<{ section?: string; focus?: string; place?: string; after?: string }>();
+  const [sectionId, setSectionId] = useState<string | null>(params.section || null);
   const [panel, setPanel] = useState<'chat' | 'bible'>('chat');
   const [picker, setPicker] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [toast, setToast] = useState<{ text: string; action?: string; onAction?: () => void } | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [focusRev, setFocusRev] = useState<string | null>(null);
-  const [focusPara, setFocusPara] = useState<string | null>(null);
+  const [focusPara, setFocusPara] = useState<string | null>(params.focus || null);
+  const placing = useRef(false);
   // Set when the agent picked the range (vague feedback); cleared with the selection.
   const [suggestion, setSuggestion] = useState<{ reason: string; intent: string; key: string } | null>(null);
   const [writing, setWriting] = useState(false);
@@ -44,7 +48,7 @@ export default function Workspace() {
   useEffect(() => {
     if (!projectId || !shortPost) return;
     let live = true;
-    loadBannedWords(projectId)
+    loadBannedWords()
       .then((b) => live && setBanned(b.map((w) => w.trim()).filter(Boolean)))
       .catch(() => {});
     return () => {
@@ -104,11 +108,18 @@ export default function Workspace() {
     [ws],
   );
 
-  async function rewrite(rangeIds: string[], insertAfter: string | null, intent: string, replaces?: Revision, source: 'anchor' | 'vague' = 'anchor') {
+  async function rewrite(
+    rangeIds: string[],
+    insertAfter: string | null,
+    intent: string,
+    replaces?: Revision,
+    source: 'anchor' | 'vague' = 'anchor',
+    ideaId: string | null = null,
+  ) {
     if (!project || !current || writing) return;
     setWriting(true);
     try {
-      const r = await propose({ project_id: project.id, section_id: current.id, range_ids: rangeIds, insert_after: insertAfter, intent, source });
+      const r = await propose({ project_id: project.id, section_id: current.id, range_ids: rangeIds, insert_after: insertAfter, intent, source, idea_id: ideaId });
       if (replaces) await ws.tossRevision(replaces.id);
       arrived(r);
     } catch (e) {
@@ -117,6 +128,22 @@ export default function Workspace() {
       setWriting(false);
     }
   }
+  useEffect(() => {
+    if (placing.current || !project || !current || !params.place || !params.after) return;
+    placing.current = true;
+    const ideaId = params.place;
+    const after = params.after;
+    router.setParams({ place: undefined, after: undefined });
+    supabase
+      ?.from('ideas')
+      .select('body')
+      .eq('id', ideaId)
+      .single()
+      .then(({ data }) => {
+        if (data) rewrite([], after, data.body as string, undefined, 'anchor', ideaId);
+      });
+  });
+
   const t = project ? templates[project.type] : null;
   const openThreads = ws.cards.filter((c) => c.kind === 'thread' && c.status === 'active' && c.thread_state === 'open').length;
   const pendingCards = ws.cards.filter((c) => c.status === 'pending').length;
@@ -287,6 +314,13 @@ export default function Workspace() {
           </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
+
+      {writing && !selected.length ? (
+        <View style={styles.writing} accessibilityLiveRegion="polite">
+          <ActivityIndicator size="small" color={colors.paper} />
+          <Text style={styles.writingText}>Writing a proposal…</Text>
+        </View>
+      ) : null}
 
       {ws.cardUpdates.length ? (
         <View style={[styles.cardToasts, toast && { bottom: 96 }]} pointerEvents="box-none">
@@ -627,6 +661,19 @@ function Skeleton() {
 }
 
 const styles = StyleSheet.create({
+  writing: {
+    position: 'absolute',
+    bottom: 24,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingHorizontal: space.lg,
+    minHeight: 44,
+    borderRadius: radius.chip,
+    backgroundColor: colors.ink,
+  },
+  writingText: { fontFamily: fonts.sansMedium, fontSize: 14, color: colors.paper },
   offline: {
     paddingHorizontal: space.lg,
     paddingVertical: space.sm,

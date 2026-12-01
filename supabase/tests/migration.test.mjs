@@ -137,6 +137,19 @@ const g = '33333333-3333-3333-3333-333333333333';
 await as(A, `insert into sections (project_id, position, label, variant_group, variant_label, is_default_variant) values ($1, 10, 'Ch 10A', $2, 'Path A', true), ($1, 11, 'Ch 10B', $2, 'Path B', false)`, [proj, g]);
 ok((await one(A, `select count(*)::int c from sections where variant_group = $1`, [g])).c === 2, 'variant group stores alternatives');
 
+// Ideas: private to the owner; a kept revision records a use, undo removes it
+const idea = (await one(A, `insert into ideas (body, kind) values ('the gull steals the letter', 'scene') returning id`)).id;
+ok((await one(B, `select count(*)::int c from ideas`)).c === 0, 'RLS: B cannot read A ideas');
+const irev = (await one(A, `insert into revisions (project_id, section_id, source, insert_after, proposed, idea_id)
+  values ($1, $2, 'anchor', $3, '[{"body":"A gull took the letter."}]', $4) returning id`, [proj, sec, ids[0], idea])).id;
+ok((await one(A, 'select keep_revision($1) r', [irev])).r.ok === true, 'keep idea revision');
+ok((await one(A, `select count(*)::int c from idea_uses where idea_id = $1`, [idea])).c === 1, 'keep records an idea use');
+ok((await one(A, 'select undo_revision($1) r', [irev])).r.ok === true, 'undo idea revision');
+ok((await one(A, `select count(*)::int c from idea_uses where idea_id = $1`, [idea])).c === 0, 'undo removes the idea use');
+let voiceErr = null;
+try { await as(A, `insert into voice_profiles (project_id, name) values ($1, 'override')`, [proj]); } catch (e) { voiceErr = e.message; }
+ok(Boolean(voiceErr), 'per-project voice overrides are refused');
+
 // Author inserts write history; deletes cascade without tripping history FKs
 const fresh = (await one(A, `insert into paragraphs (section_id, position, body) values ($1, 50000, 'typed') returning id`, [sec])).id;
 ok((await one(A, `select count(*)::int c from paragraph_history where paragraph_id = $1 and body_before is null`, [fresh])).c === 1, 'author insert writes history');

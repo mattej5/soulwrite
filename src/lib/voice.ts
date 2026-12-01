@@ -19,10 +19,11 @@ function db() {
 
 const SELECT = 'id, project_id, name, rules, banned_words, notes, voice_samples(id, title, body)';
 
-export async function loadProfiles(): Promise<Profile[]> {
-  const { data, error } = await db().from('voice_profiles').select(SELECT).order('project_id', { nullsFirst: true });
+// One voice per author (docs/specs/04-screens.md, Voice). Projects refine it with bible Style and Never cards.
+export async function loadProfile(): Promise<Profile | null> {
+  const { data, error } = await db().from('voice_profiles').select(SELECT).is('project_id', null).maybeSingle();
   if (error) throw error;
-  return data as Profile[];
+  return data as Profile | null;
 }
 
 export async function updateProfile(id: string, patch: Partial<Pick<Profile, 'rules' | 'banned_words' | 'notes'>>) {
@@ -42,30 +43,6 @@ export async function addSample(profileId: string, title: string, body: string):
 
 export async function deleteSample(id: string) {
   const { error } = await db().from('voice_samples').delete().eq('id', id);
-  if (error) throw error;
-}
-
-// An override starts as a copy of the default profile, samples included.
-export async function createOverride(base: Profile, projectId: string, projectTitle: string): Promise<Profile> {
-  const { data, error } = await db()
-    .from('voice_profiles')
-    .insert({ project_id: projectId, name: projectTitle, rules: base.rules, banned_words: base.banned_words, notes: base.notes })
-    .select('id')
-    .single();
-  if (error) throw error;
-  if (base.voice_samples.length) {
-    const { error: se } = await db()
-      .from('voice_samples')
-      .insert(base.voice_samples.map((s) => ({ profile_id: data.id, title: s.title, body: s.body })));
-    if (se) throw se;
-  }
-  const { data: full, error: fe } = await db().from('voice_profiles').select(SELECT).eq('id', data.id).single();
-  if (fe) throw fe;
-  return full as Profile;
-}
-
-export async function deleteProfile(id: string) {
-  const { error } = await db().from('voice_profiles').delete().eq('id', id);
   if (error) throw error;
 }
 
