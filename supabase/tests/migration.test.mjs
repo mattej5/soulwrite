@@ -140,6 +140,10 @@ ok((await one(A, `select count(*)::int c from sections where variant_group = $1`
 
 // Ideas: private to the owner; a kept revision records a use, undo removes it
 const idea = (await one(A, `insert into ideas (body, kind) values ('the gull steals the letter', 'scene') returning id`)).id;
+await one(A, `insert into ideas (body, kind) values ('a post about slop', 'post') returning id`);
+denied = false;
+try { await one(A, `insert into ideas (body, kind) values ('x', 'poem')`); } catch { denied = true; }
+ok(denied, 'unknown idea kind is refused');
 ok((await one(B, `select count(*)::int c from ideas`)).c === 0, 'RLS: B cannot read A ideas');
 const irev = (await one(A, `insert into revisions (project_id, section_id, source, insert_after, proposed, idea_id)
   values ($1, $2, 'anchor', $3, '[{"body":"A gull took the letter."}]', $4) returning id`, [proj, sec, ids[0], idea])).id;

@@ -96,7 +96,7 @@ export type RangeSuggestion = { ids: string[]; reason: string };
 
 export type CardUpdate = { key: string; action: 'create' | 'update' | 'paid_off'; card: BibleCard; revisionId: string; at: number };
 
-export type IdeaKind = 'line' | 'scene' | 'twist' | 'image';
+export type IdeaKind = 'line' | 'hook' | 'scene' | 'twist' | 'image' | 'post' | 'article';
 
 export type Idea = {
   id: string;

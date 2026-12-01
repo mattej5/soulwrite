@@ -12,7 +12,7 @@ create table ideas (
   owner_id uuid not null default auth.uid() references auth.users on delete cascade,
   project_id uuid references projects on delete set null,   -- null = not tied to a project
   body text not null check (char_length(body) between 1 and 4000),
-  kind text check (kind in ('line', 'scene', 'twist', 'image')),  -- optional
+  kind text check (kind in ('line', 'hook', 'scene', 'twist', 'image', 'post', 'article')),  -- optional (0010 added hook, post, article)
   archived boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -42,7 +42,7 @@ create policy own_idea_uses on idea_uses for all
 
 Route: `(main)/ideas.tsx`, a fourth tab: Projects, Ideas, Voice, Account.
 
-- **Capture:** a text field at the top with a mic, and an optional kind chip row under it (Line, Scene, Twist, Image; none selected by default). Enter saves. The newest idea is first.
+- **Capture:** a text field at the top with a mic, and an optional kind chip row under it (Line, Hook, Scene, Twist, Image, Post, Article; none selected by default). Enter saves. The newest idea is first.
 - **List:** ideas newest first. Each row: the text, its kind and project as chips (when set), the date, and every place it landed ("Ch 3 ¶40", "Ch 10B ¶12"), each tappable to open that spot.
 - **Row actions:** Edit, Move to project (or none), Archive, Delete. Find a spot (below). Archived ideas collapse under "Archived" at the end.
 - **Filter chips:** All, one per kind in use, one per project with ideas, and No project.
@@ -69,4 +69,4 @@ Section summaries: generated on demand, cached on `sections.summary` with the se
 
 1. Find a spot asks for a project first when the idea has none.
 2. Ideas are reusable: one idea can land in several places.
-3. Ideas carry an optional kind: line, scene, twist or image.
+3. Ideas carry an optional kind: line, hook, scene, twist, image, post or article. Hook is a fragment like Line. Post and Article are ideas for a whole new piece: their button is "Start a project" instead of "Find a spot". It opens New project with the type set (short post or article) and the idea's text in Describe it, and the new project becomes the idea's project (added 2026-12-01).

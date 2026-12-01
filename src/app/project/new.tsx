@@ -1,19 +1,22 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Chip, ErrorBanner, Field, IconButton, icons } from '@/components/ui';
 import { invokeFunction } from '@/lib/ai';
+import { updateIdea } from '@/lib/ideas';
 import { createProject } from '@/lib/projects';
 import { templateList, templates, type ProjectType } from '@/lib/templates';
 import { colors, fonts, minTouch, radius, space } from '@/lib/theme';
 
 export default function NewProject() {
+  // An idea can start a project (Ideas, Post and Article): its text becomes the description.
+  const params = useLocalSearchParams<{ type?: string; describe?: string; idea?: string }>();
   const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
+  const [description, setDescription] = useState(params.describe ?? '');
   const [reading, setReading] = useState(false);
-  const [type, setType] = useState<ProjectType>('novel');
+  const [type, setType] = useState<ProjectType>(params.type && params.type in templates ? (params.type as ProjectType) : 'novel');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const questions = templates[type].interview.length;
@@ -34,6 +37,7 @@ export default function NewProject() {
     setError(null);
     try {
       const id = await createProject(type, title, length);
+      if (params.idea) await updateIdea(params.idea, { project_id: id }).catch(() => null);
       if (next === 'interview' && description.trim()) {
         setReading(true);
         // Suggested answers only; a failure just means the interview starts empty.

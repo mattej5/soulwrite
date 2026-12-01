@@ -13,10 +13,17 @@ import type { Idea, IdeaKind, IdeaSpot } from '@/lib/types';
 
 const KINDS: { kind: IdeaKind; label: string }[] = [
   { kind: 'line', label: 'Line' },
+  { kind: 'hook', label: 'Hook' },
   { kind: 'scene', label: 'Scene' },
   { kind: 'twist', label: 'Twist' },
   { kind: 'image', label: 'Image' },
+  { kind: 'post', label: 'Post' },
+  { kind: 'article', label: 'Article' },
 ];
+// Post and Article ideas are a whole new piece: they start a project instead of landing in one.
+const STARTS: Partial<Record<IdeaKind, 'short_post' | 'article'>> = { post: 'short_post', article: 'article' };
+const startProject = (idea: Idea) =>
+  router.push({ pathname: '/project/new', params: { type: STARTS[idea.kind ?? 'line'] ?? 'novel', describe: idea.body, idea: idea.id } });
 const kindLabel = (k: IdeaKind) => KINDS.find((x) => x.kind === k)?.label ?? k;
 
 type Filter = { type: 'all' } | { type: 'kind'; kind: IdeaKind } | { type: 'project'; id: string | null };
@@ -203,9 +210,11 @@ export default function Ideas() {
             ))}
             {!item.archived ? (
               <Button
-                label="Find a spot"
+                label={item.kind && STARTS[item.kind] ? 'Start a project' : 'Find a spot'}
                 kind="plain"
-                onPress={() => (item.project_id ? lookForSpots(item, item.project_id) : setPanel({ mode: 'pick', idea: item }))}
+                onPress={() =>
+                  item.kind && STARTS[item.kind] ? startProject(item) : item.project_id ? lookForSpots(item, item.project_id) : setPanel({ mode: 'pick', idea: item })
+                }
                 style={{ alignSelf: 'flex-start' }}
               />
             ) : null}
@@ -224,7 +233,18 @@ export default function Ideas() {
         {panel?.mode === 'menu' ? (
           <>
             {!panel.idea.archived ? (
-              <Button label="Find a spot" kind="primary" onPress={() => (panel.idea.project_id ? lookForSpots(panel.idea, panel.idea.project_id) : setPanel({ mode: 'pick', idea: panel.idea }))} />
+              panel.idea.kind && STARTS[panel.idea.kind] ? (
+                <Button
+                  label="Start a project"
+                  kind="primary"
+                  onPress={() => {
+                    setPanel(null);
+                    startProject(panel.idea);
+                  }}
+                />
+              ) : (
+                <Button label="Find a spot" kind="primary" onPress={() => (panel.idea.project_id ? lookForSpots(panel.idea, panel.idea.project_id) : setPanel({ mode: 'pick', idea: panel.idea }))} />
+              )
             ) : null}
             <Button label="Edit" onPress={() => setPanel({ mode: 'edit', idea: panel.idea, body: panel.idea.body })} />
             <Button label="Move to project" onPress={() => setPanel({ mode: 'move', idea: panel.idea })} />
