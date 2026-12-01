@@ -6,6 +6,7 @@ export type ProjectSummary = Project & {
   sectionCount: number;
   openThreads: number;
   pendingProposals: number;
+  pendingCards: number;
 };
 
 function db() {
@@ -16,18 +17,20 @@ function db() {
 export async function listProjects(): Promise<ProjectSummary[]> {
   const { data, error } = await db()
     .from('projects')
-    .select('*, sections(count), threads:bible_cards(count), proposals:revisions(count)')
+    .select('*, sections(count), threads:bible_cards(count), suggestions:bible_cards(count), proposals:revisions(count)')
     .eq('threads.kind', 'thread')
     .eq('threads.thread_state', 'open')
     .eq('threads.status', 'active')
     .eq('proposals.status', 'pending')
+    .eq('suggestions.status', 'pending')
     .order('updated_at', { ascending: false });
   if (error) throw error;
-  return data.map(({ sections, threads, proposals, ...p }) => ({
+  return data.map(({ sections, threads, suggestions, proposals, ...p }) => ({
     ...(p as Project),
     sectionCount: sections[0]?.count ?? 0,
     openThreads: threads[0]?.count ?? 0,
     pendingProposals: proposals[0]?.count ?? 0,
+    pendingCards: suggestions[0]?.count ?? 0,
   }));
 }
 
@@ -64,15 +67,18 @@ export async function deleteProject(id: string) {
   if (error) throw error;
 }
 
-export function statusLine(p: ProjectSummary): string {
+export type StatusChip = { label: string; level: 'act' | 'watch' };
+
+// Things waiting on the author are chips by urgency; plain facts stay as a quiet line.
+export function projectStatus(p: ProjectSummary): { meta: string; chips: StatusChip[] } {
   const t = templates[p.type];
-  const parts: string[] = [];
-  if (t.singleSection) parts.push('Draft');
-  else parts.push(`${p.sectionCount} ${t.sectionLabel.toLowerCase()}${p.sectionCount === 1 ? '' : 's'}`);
-  if (t.threads && p.openThreads) parts.push(`${p.openThreads} open thread${p.openThreads === 1 ? '' : 's'}`);
-  if (p.pendingProposals) parts.push(`${p.pendingProposals} proposal${p.pendingProposals === 1 ? '' : 's'} waiting`);
-  parts.push(`edited ${relativeDay(p.updated_at)}`);
-  return parts.join(' · ');
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const chips: StatusChip[] = [];
+  if (p.pendingProposals) chips.push({ label: `${plural(p.pendingProposals, 'proposal')} waiting`, level: 'act' });
+  if (p.pendingCards) chips.push({ label: `${plural(p.pendingCards, 'card')} to review`, level: 'act' });
+  if (t.threads && p.openThreads) chips.push({ label: plural(p.openThreads, 'open thread'), level: 'watch' });
+  const size = t.singleSection ? 'Draft' : plural(p.sectionCount, t.sectionLabel.toLowerCase());
+  return { meta: `${size} · edited ${relativeDay(p.updated_at)}`, chips };
 }
 
 function relativeDay(iso: string): string {

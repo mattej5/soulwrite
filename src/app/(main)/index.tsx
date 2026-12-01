@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Chip, Dialog, ErrorBanner, Field, Icon, icons } from '@/components/ui';
 import { Wordmark } from '@/components/wordmark';
-import { deleteProject, listProjects, renameProject, statusLine, type ProjectSummary } from '@/lib/projects';
+import { deleteProject, listProjects, projectStatus, renameProject, type ProjectSummary } from '@/lib/projects';
 import { templates } from '@/lib/templates';
 import { breakpoints, colors, fonts, minTouch, radius, space } from '@/lib/theme';
 
@@ -129,7 +129,16 @@ export default function Projects() {
                   <Text style={styles.cardTitle} numberOfLines={2}>
                     {item.title}
                   </Text>
-                  <Text style={styles.status}>{statusLine(item)}</Text>
+                  <Text style={styles.status}>{projectStatus(item).meta}</Text>
+                  {projectStatus(item).chips.length ? (
+                    <View style={styles.chips}>
+                      {projectStatus(item).chips.map((c) => (
+                        <Text key={c.label} style={[styles.statusChip, c.level === 'act' ? styles.chipAct : styles.chipWatch]}>
+                          {c.label}
+                        </Text>
+                      ))}
+                    </View>
+                  ) : null}
                 </View>
                 <Pressable
                   accessibilityRole="button"
@@ -173,6 +182,18 @@ export default function Projects() {
 }
 
 const styles = StyleSheet.create({
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
+  statusChip: {
+    paddingHorizontal: space.md,
+    paddingVertical: 3,
+    borderRadius: radius.chip,
+    borderWidth: 1,
+    overflow: 'hidden',
+    fontFamily: fonts.sansMedium,
+    fontSize: 13,
+  },
+  chipAct: { backgroundColor: colors.accent, borderColor: colors.accent, color: colors.surface },
+  chipWatch: { backgroundColor: colors.surface, borderColor: colors.glowRing, color: colors.accentDeep },
   safe: { flex: 1, backgroundColor: colors.paper },
   column: {
     flex: 1,
