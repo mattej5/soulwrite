@@ -35,8 +35,10 @@ create index on embeddings (project_id);
 
 ## Indexing
 
-- `embed-index` (Edge Function) embeds every stale or missing row in a project, in batches. It runs:
-  - after a Keep, an Undo, and an author edit is saved (the client calls it, debounced),
+- **Lazy refresh.** An edit only makes a row stale (its `body_hash` no longer matches). Nothing is embedded per edit.
+- `embed-index` (Edge Function) embeds every stale or missing row in a project, in one batch. It runs:
+  - right before anything reads embeddings (a review, a proposal's reviewer, chat retrieval), for that project's stale rows,
+  - in an idle background batch (the client calls it after a few minutes without edits),
   - once for a whole project the first time continuity is used (Blue Doublet: about 960 paragraphs, a few cents at current embedding prices),
   - on demand from the review screen.
 - Later, if client-triggered indexing misses edits, move to Supabase's documented automatic-embeddings pattern (triggers, a queue and a cron job).
@@ -68,13 +70,15 @@ Rules for notes (spec 10 applies):
 
 ## Costs
 
-- Embedding: one call per changed paragraph, batched. Re-embedding only on change.
+- Embedding: changed paragraphs only, batched lazily; five quick edits to one paragraph cost one embedding at most. About 100 tokens per paragraph.
 - Reviewer: one cheap call per proposal (replacing today's bible check call), and one per 10 paragraphs for a chapter review.
 - The daily AI limit counts reviewer calls; embedding calls are metered by tokens only.
 
 ## Decisions (2026-12-01)
 
-1. Embeddings through OpenRouter's `/embeddings` endpoint, with the key already set. Model and dimension chosen at build from its embeddings model list; the `halfvec` size follows the model.
+1. Embeddings through OpenRouter's `/embeddings` endpoint, with the key already set, so every AI cost is on one bill and in `ai_usage`. Model and dimension chosen at build from its embeddings model list; the `halfvec` size follows the model.
+   - Set aside: Supabase's built-in `gte-small` (no per-token fee, but billed as Edge Function compute with no published per-embedding cost, a smaller model, and a second place AI cost lives).
+   - Set aside for now: on-device embeddings (React Native ExecuTorch runs small models in milliseconds on recent phones). Every client and the server would have to run the identical model, the web needs a different runtime, and the saving is cents a day. Worth revisiting as an offline or privacy feature, with the index on the device.
 2. The cheap reviewer replaces today's bible-check call to the main model.
 3. Retrieval feeds chat, replacing the 20-paragraph window: selection when there is one, retrieval when there isn't, and a question to the author when retrieval is weak.
 4. Embedding calls count toward tokens only, not the daily call limit; reviewer calls count as calls.
