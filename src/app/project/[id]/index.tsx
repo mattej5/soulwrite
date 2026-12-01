@@ -68,6 +68,12 @@ export default function Workspace() {
     setSuggestion(null);
   }, []);
 
+  const showRevision = useCallback((id: string) => {
+    setChatOpen(false);
+    setFocusRev(null);
+    setTimeout(() => setFocusRev(id), 0);
+  }, []);
+
   const suggested = useCallback((rs: RangeSuggestion, message: string) => {
     setSelected(rs.ids);
     setSuggestion({ reason: rs.reason, intent: message, key: rs.ids.join() + message });
@@ -246,7 +252,7 @@ export default function Workspace() {
             {panel === 'bible' ? (
               <BiblePanel />
             ) : current ? (
-              <ChatPanel projectId={project.id} sectionId={current.id} selectedIds={span.map((p) => p.id)} onRevision={arrived} onRangeSuggestion={suggested} />
+              <ChatPanel projectId={project.id} sectionId={current.id} selectedIds={span.map((p) => p.id)} onRevision={arrived} onRangeSuggestion={suggested} onShowRevision={showRevision} />
             ) : null}
           </View>
         ) : null}
@@ -277,7 +283,7 @@ export default function Workspace() {
             <Button label="Done" kind="plain" onPress={() => setChatOpen(false)} />
           </View>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-            {current ? <ChatPanel projectId={project.id} sectionId={current.id} autoFocus selectedIds={span.map((p) => p.id)} onRevision={arrived} onRangeSuggestion={suggested} /> : null}
+            {current ? <ChatPanel projectId={project.id} sectionId={current.id} autoFocus selectedIds={span.map((p) => p.id)} onRevision={arrived} onRangeSuggestion={suggested} onShowRevision={showRevision} /> : null}
           </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
@@ -452,8 +458,6 @@ function IntentBar({ count, blocked, busy, initialIntent, reason, onClear, onRew
           aria-label="What should change"
           value={intent}
           onChangeText={setIntent}
-          placeholder="Describe the change"
-          placeholderTextColor={colors.muted}
           style={[styles.intentInput, { flex: 1 }]}
           onSubmitEditing={() => ready && onRewrite(intent.trim())}
         />

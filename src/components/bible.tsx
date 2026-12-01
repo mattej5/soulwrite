@@ -166,10 +166,7 @@ export function BiblePanel() {
           </Pressable>
         ) : null}
         {!pending.length && !active.length ? (
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyTitle}>No cards here yet.</Text>
-            <Text style={styles.empty}>The AI checks drafts against these cards.</Text>
-          </View>
+          <Text style={styles.empty}>No cards yet.</Text>
         ) : null}
         <Pressable accessibilityRole="button" onPress={startNew} style={({ pressed }) => [styles.addCard, pressed && styles.cardPressed]}>
           <Icon name={icons.add} size={18} color={colors.ink2} />

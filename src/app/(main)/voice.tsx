@@ -93,7 +93,6 @@ export default function Voice() {
         <Text style={styles.title} accessibilityRole="header">
           Your voice
         </Text>
-        <Text style={styles.lead}>The AI reads these rules, words and samples before it writes for you.</Text>
 
         <View style={styles.profiles}>
           {profiles.map((p) => (
@@ -101,11 +100,6 @@ export default function Voice() {
           ))}
           {withoutOverride.length && base ? <Chip label="+ Project override" onPress={() => setDialog('override')} /> : null}
         </View>
-        {profile.project_id ? (
-          <Text style={styles.meta}>Used only in this project. Changes here leave the default alone.</Text>
-        ) : profiles.length > 1 ? (
-          <Text style={styles.meta}>Used in every project without its own override.</Text>
-        ) : null}
 
         <Section label="Rules">
           {profile.rules.map((r, i) => (
@@ -179,7 +173,7 @@ export default function Voice() {
         </Section>
 
         <Section label="Samples of your writing">
-          <Text style={styles.meta}>The AI reads up to 3 samples, about 1,800 words in total.</Text>
+          {profile.voice_samples.length > 3 ? <Text style={styles.meta}>Only the first 3 samples are used, about 1,800 words in total.</Text> : null}
           {profile.voice_samples.map((s) => (
             <View key={s.id} style={styles.sample}>
               <View style={{ flex: 1 }}>
@@ -235,7 +229,6 @@ export default function Voice() {
       </Dialog>
 
       <Dialog visible={dialog === 'override'} title="Override for a project" onClose={() => setDialog(null)}>
-        <Text style={styles.meta}>The override starts as a copy of your default voice.</Text>
         <ScrollView style={{ maxHeight: 320 }} contentContainerStyle={{ gap: space.xs }}>
           {withoutOverride.map((x) => (
             <Button

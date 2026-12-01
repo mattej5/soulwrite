@@ -3,6 +3,7 @@ import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, Text, Tex
 
 import { Icon, icons } from '@/components/ui';
 import { MicButton } from '@/components/mic';
+import { useWorkspace } from '@/lib/workspace';
 import { useAiGate } from '@/lib/ai-gate';
 import { loadChat, sendChat, type ChatMessage } from '@/lib/ai';
 import type { RangeSuggestion, Revision } from '@/lib/types';
@@ -15,9 +16,11 @@ type Props = {
   selectedIds: string[];
   onRevision: (r: Revision) => void;
   onRangeSuggestion: (s: RangeSuggestion, message: string) => void;
+  onShowRevision: (id: string) => void;
 };
 
-export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevision, onRangeSuggestion }: Props) {
+export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevision, onRangeSuggestion, onShowRevision }: Props) {
+  const { revisions } = useWorkspace();
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState<string | null>(null);
@@ -77,7 +80,6 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
           keyExtractor={(m) => m.id}
           contentContainerStyle={styles.list}
           onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
-          ListEmptyComponent={<Text style={styles.empty}>Say what you are working on, or ask about the draft.</Text>}
           ListFooterComponent={
             pending ? (
               <View style={[styles.bubble, styles.assistant, styles.thinkingBubble]} accessibilityLiveRegion="polite">
@@ -86,22 +88,22 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
               </View>
             ) : undefined
           }
-          renderItem={({ item }) => (
+          renderItem={({ item, index }) => (
             <View style={[styles.bubble, item.role === 'user' ? styles.user : styles.assistant]}>
               {typeof item.meta.question === 'string' ? <Text style={[styles.meta, styles.userMeta, { marginTop: 0 }]}>{item.meta.question}</Text> : null}
               <Text style={[styles.text, item.role === 'user' && styles.userText]} selectable>
                 {item.body}
               </Text>
-              {item.meta.revision_id ? (
-                <View style={styles.metaRow}>
-                  <View style={styles.metaDot} />
-                  <Text style={[styles.meta, { marginTop: 0 }]}>Proposal in the manuscript</Text>
-                </View>
+              {typeof item.meta.revision_id === 'string' ? (
+                <RevisionLink status={revisions.find((r) => r.id === item.meta.revision_id)?.status} onShow={() => onShowRevision(item.meta.revision_id as string)} />
               ) : item.meta.range_suggestion ? (
-                <View style={styles.metaRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => onRangeSuggestion(item.meta.range_suggestion as RangeSuggestion, shown[index - 1]?.body ?? '')}
+                  style={styles.metaRow}>
                   <View style={styles.metaDot} />
-                  <Text style={[styles.meta, { marginTop: 0 }]}>Paragraphs marked in the manuscript</Text>
-                </View>
+                  <Text style={[styles.meta, styles.link, { marginTop: 0 }]}>Mark these paragraphs</Text>
+                </Pressable>
               ) : null}
               {Array.isArray(item.meta.selected_ids) && item.meta.selected_ids.length ? (
                 <Text style={[styles.meta, styles.userMeta]}>
@@ -152,7 +154,22 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
   );
 }
 
+// Open proposals link to their card; decided ones just say what happened.
+function RevisionLink({ status, onShow }: { status?: Revision['status']; onShow: () => void }) {
+  if (!status) return null;
+  if (status === 'pending' || status === 'stale') {
+    return (
+      <Pressable accessibilityRole="button" onPress={onShow} style={styles.metaRow}>
+        <View style={styles.metaDot} />
+        <Text style={[styles.meta, styles.link, { marginTop: 0 }]}>Show the proposal</Text>
+      </Pressable>
+    );
+  }
+  return <Text style={styles.meta}>{status === 'kept' ? 'Kept' : status === 'tossed' ? 'Tossed' : 'Undone'}</Text>;
+}
+
 const styles = StyleSheet.create({
+  link: { textDecorationLine: 'underline' },
   wrap: { flex: 1, backgroundColor: colors.surface },
   list: { padding: space.lg, gap: space.md, flexGrow: 1 },
   empty: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 22, color: colors.muted, maxWidth: 300 },

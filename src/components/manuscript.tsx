@@ -71,7 +71,6 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
   const [busy, setBusy] = useState<string | null>(null);
   const lastTap = useRef<{ id: string; at: number } | null>(null);
   const compact = useWindowDimensions().width < breakpoints.regular;
-  const proseSize = compact ? styles.proseCompact : null;
   const list = useRef<FlatList<Item>>(null);
 
   const open = useMemo(() => revisions.filter((r) => r.section_id === sectionId && (r.status === 'pending' || r.status === 'stale')), [revisions, sectionId]);
@@ -172,7 +171,6 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
   if (!paragraphs.length) {
     return (
       <View style={styles.empty}>
-        <Text style={[styles.emptyText, proseSize]}>Nothing here yet. Talk it out, or start typing.</Text>
         <Button label="Start typing" onPress={startTyping} />
       </View>
     );

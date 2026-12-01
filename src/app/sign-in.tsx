@@ -96,9 +96,7 @@ export default function SignIn() {
                 <Text style={styles.error} accessibilityRole="alert">
                   {shownError}
                 </Text>
-              ) : (
-                <Text style={styles.help}>We email you a link. Open it on this device to sign in.</Text>
-              )}
+              ) : null}
             </View>
           )}
         </View>

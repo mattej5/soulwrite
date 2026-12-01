@@ -146,7 +146,6 @@ export default function Interview() {
           ))}
           {done ? (
             <View style={{ gap: space.md }}>
-              <Text style={styles.question}>That’s the setup. Cards you added are in the bible.</Text>
               <Button label="Open the workspace" kind="primary" onPress={openWorkspace} />
             </View>
           ) : null}

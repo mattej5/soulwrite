@@ -107,9 +107,6 @@ export default function Projects() {
         ) : shown.length === 0 ? (
           <View style={styles.empty}>
             <Text style={styles.emptyTitle}>{emptyText}</Text>
-            {filter === 'all' ? (
-              <Text style={styles.emptyText}>A project holds one piece of writing: a novel, an article, a script or a short post.</Text>
-            ) : null}
             <Button label="New project" kind="primary" onPress={newProject} style={styles.emptyButton} />
           </View>
         ) : (
