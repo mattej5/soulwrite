@@ -5,7 +5,7 @@ import { z } from 'npm:zod@^3';
 import { buildContext } from '../_shared/context.ts';
 import { refreshProject } from '../_shared/embed.ts';
 import { AiError } from '../_shared/gemini.ts';
-import { reviewText } from '../_shared/review.ts';
+import { norm, reviewText } from '../_shared/review.ts';
 
 // docs/specs/13-continuity.md, "Review this chapter": chunks of about 10 paragraphs, each reviewed.
 // One chunk per call, so each call stays well inside the Edge Function time limit; the client loops and shows progress.
@@ -54,6 +54,10 @@ export default {
         sectionLabels: labels,
         fresh: index > 0,
       });
+      const where = (quote: string) => {
+        const hit = chunk.filter((p) => norm(p.body).includes(norm(quote))).map((p) => p.id);
+        return hit.length ? hit : chunk.map((p) => p.id);
+      };
       for (const n of found) {
         const same = (dismissed ?? []).some(
           (d) => d.text_hash === hash && d.kind === n.kind && [...d.evidence].sort().join() === [...n.evidence].sort().join(),
@@ -64,7 +68,8 @@ export default {
           section_id,
           kind: n.kind,
           note: n.note.slice(0, 600),
-          paragraph_ids: chunk.map((p) => p.id),
+          // The paragraphs that hold the quoted words; the whole chunk if the quote spans paragraphs.
+          paragraph_ids: where(n.quote),
           evidence: n.evidence,
           text_hash: hash,
         });

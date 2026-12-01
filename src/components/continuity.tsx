@@ -90,8 +90,8 @@ export function ContinuityPanel({ sectionId, onShown }: { sectionId: string; onS
   }
 
   const exists = (id: string) => [...bySection.values()].some((list) => list.some((p) => p.id === id));
-  const show = (id: string) => {
-    requestFocus(id);
+  const show = (id: string, ids?: string[]) => {
+    requestFocus(id, ids);
     onShown?.();
   };
   const range = (ids: string[]) => {
@@ -117,7 +117,7 @@ export function ContinuityPanel({ sectionId, onShown }: { sectionId: string; onS
           <Text style={styles.note}>{n.note}</Text>
           <View style={styles.links}>
             {range(n.paragraph_ids) && n.paragraph_ids[0] && exists(n.paragraph_ids[0]) ? (
-              <Pressable accessibilityRole="link" onPress={() => show(n.paragraph_ids[0])}>
+              <Pressable accessibilityRole="link" onPress={() => show(n.paragraph_ids[0], n.paragraph_ids)}>
                 <Text style={styles.link}>Go to {range(n.paragraph_ids)}</Text>
               </Pressable>
             ) : null}

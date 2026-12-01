@@ -117,9 +117,9 @@ type WorkspaceState = {
   addRevision: (r: Revision) => void;
   // Pending cards from chat suggestions (spec 12).
   mergeCards: (cards: BibleCard[]) => void;
-  // Ask the workspace to open the paragraph's section and scroll to it (continuity notes).
-  focusRequest: { id: string; n: number } | null;
-  requestFocus: (paragraphId: string) => void;
+  // Ask the workspace to open the paragraph's section, scroll to it and mark `ids` (continuity notes).
+  focusRequest: { id: string; ids: string[]; n: number } | null;
+  requestFocus: (paragraphId: string, ids?: string[]) => void;
   // Pass the revision when it was just added: state may not hold it yet.
   keepRevision: (id: string, known?: Revision) => Promise<boolean>;
   tossRevision: (id: string) => Promise<boolean>;
@@ -160,8 +160,11 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
   const [cardUpdates, setCardUpdates] = useState<CardUpdate[]>([]);
   const [freshCards, setFreshCards] = useState<Set<string>>(new Set());
   const [keptIds, setKeptIds] = useState<Set<string>>(new Set());
-  const [focusRequest, setFocusRequest] = useState<{ id: string; n: number } | null>(null);
-  const requestFocus = useCallback((id: string) => setFocusRequest((f) => ({ id, n: (f?.n ?? 0) + 1 })), []);
+  const [focusRequest, setFocusRequest] = useState<{ id: string; ids: string[]; n: number } | null>(null);
+  const requestFocus = useCallback(
+    (id: string, ids?: string[]) => setFocusRequest((f) => ({ id, ids: ids ?? [id], n: (f?.n ?? 0) + 1 })),
+    [],
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 

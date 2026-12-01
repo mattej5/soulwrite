@@ -6,7 +6,10 @@ import { generate, reviewModel } from './gemini.ts';
 
 // docs/specs/13-continuity.md, "The reviewer": retrieved passages + a cheap model, notes not scores.
 export const KINDS = ['fact', 'rule', 'character', 'timeline', 'knowledge'] as const;
-export type ReviewNote = { kind: (typeof KINDS)[number]; note: string; evidence: string[] };
+export type ReviewNote = { kind: (typeof KINDS)[number]; note: string; quote: string; evidence: string[] };
+
+export const norm = (t: string) =>
+  t.toLowerCase().replace(/[\u2018\u2019\u201C\u201D"']/g, '').replace(/[\u2014\u2013-]/g, ' ').replace(/\s+/g, ' ').trim();
 
 const PASSAGES = 12;
 const STORY_KINDS = ['premise', 'character', 'canon_rule', 'world_fact', 'thread'];
@@ -123,7 +126,6 @@ Return JSON matching the schema.`,
 
   console.log('review timing', JSON.stringify({ model: reviewModel(), refresh: t1 - t0, embed: t2 - t1, retrieve: t3 - t2, model_ms: Date.now() - t3, notes: out.notes.length }));
   // A note survives only if both quotes really appear: the text side in the text, the other side in what was retrieved.
-  const norm = (t: string) => t.toLowerCase().replace(/[\u2018\u2019\u201C\u201D"']/g, '').replace(/[\u2014\u2013-]/g, ' ').replace(/\s+/g, ' ').trim();
   const reviewed = norm(opts.text);
   const sources = [...pRows.map((p) => ({ id: p.id, text: norm(p.body) })), ...cardRows.map((c) => ({ id: c.id, text: norm(`${c.subject ?? ''} ${c.body}`) }))];
   return out.notes
@@ -131,7 +133,7 @@ Return JSON matching the schema.`,
     .map((n) => {
       const q = norm(n.evidence_quote);
       const matched = sources.filter((src) => src.text.includes(q)).map((src) => src.id);
-      return matched.length ? { kind: n.kind, note: n.note.replace(/\s*\(?\b(id=)?[0-9a-f]{8}-[0-9a-f-]{27}\)?/gi, ''), evidence: matched } : null;
+      return matched.length ? { kind: n.kind, quote: n.quote, note: n.note.replace(/\s*\(?\b(id=)?[0-9a-f]{8}-[0-9a-f-]{27}\)?/gi, ''), evidence: matched } : null;
     })
     .filter((n): n is ReviewNote => n !== null);
 }

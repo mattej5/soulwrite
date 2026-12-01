@@ -22,6 +22,9 @@ type Props = {
   glow: boolean;
   // Short post checks: hits of this pattern (one capture group) are marked in the text.
   highlight?: RegExp | null;
+  // Paragraphs a continuity note points at. They stay marked until the author taps the manuscript.
+  marked?: string[];
+  markKey?: number;
   // Short post hook beat (06-templates.md): the hook paragraph is labelled; in the beat the body dims.
   hook?: { id: string | null; mode: boolean; count: string | null; over: boolean; onWriteOwn: () => void };
   onDecided: (r: Revision, action: 'keep' | 'toss') => void;
@@ -66,7 +69,7 @@ function layout(paragraphs: Paragraph[], revisions: Revision[]): Item[] {
 
 const DOUBLE_TAP_MS = 300;
 
-export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onToggle, focusRevisionId, focusParagraphId, glow, highlight = null, hook, onDecided, onRedo }: Props) {
+export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onToggle, focusRevisionId, focusParagraphId, glow, highlight = null, marked, markKey, hook, onDecided, onRedo }: Props) {
   const { bySection, numbers, saveParagraph, insertParagraphs, deleteParagraph, revisions, keepRevision, tossRevision, keptIds } = useWorkspace();
   const paragraphs = useMemo(() => bySection.get(sectionId) ?? [], [bySection, sectionId]);
   const [editing, setEditing] = useState<string | null>(null);
@@ -128,6 +131,10 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
     const index = items.findIndex((it) => it.type === 'p' && it.p.id === focusParagraphId);
     if (index >= 0) list.current?.scrollToIndex({ index, viewPosition: 0.3, animated: true });
   }, [focusParagraphId, items]);
+
+  const [clearedMark, setClearedMark] = useState<number | undefined>(undefined);
+  const markedIds = markKey !== undefined && markKey !== clearedMark ? new Set(marked ?? []) : null;
+  const clearMark = () => setClearedMark(markKey);
 
   const goTo = (id: string) => {
     const index = items.findIndex((it) => it.type === 'p' && it.p.id === id);
@@ -235,7 +242,7 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
               {hook?.count ? <Text style={[styles.hookCount, hook.over && { color: colors.deleteFg }]}>{hook.count}</Text> : null}
             </View>
           ) : null}
-          <View style={[styles.row, on && styles.selected, near && styles.near, isHook && styles.hookRow]}>
+          <View style={[styles.row, markedIds?.has(item.id) && styles.marked, on && styles.selected, near && styles.near, isHook && styles.hookRow]}>
             {item.kind === 'prose' ? (
               <Pressable
                 accessibilityRole="checkbox"
@@ -271,7 +278,11 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
             ) : (
               <Pressable
                 style={styles.body}
-                onPress={(e) => (glow && item.kind === 'prose' ? onToggle(item.id) : tap(item, e.timeStamp))}
+                onPress={(e) => {
+                  clearMark();
+                  if (glow && item.kind === 'prose') onToggle(item.id);
+                  else tap(item, e.timeStamp);
+                }}
                 accessibilityHint={[
                   keptIds.has(item.id) && item.version === 1 ? 'Kept from a proposal. Not edited yet.' : '',
                   glow ? (on ? 'Tap to remove from the range' : 'Tap to add to the range') : clickToEdit ? 'Click to edit' : 'Double-tap to edit',
@@ -463,6 +474,7 @@ const styles = StyleSheet.create({
   listCompact: { paddingTop: space.xl, paddingRight: space.lg, paddingLeft: space.xs },
   row: { flexDirection: 'row', alignItems: 'flex-start', borderRadius: radius.control, marginBottom: space.xs },
   selected: { backgroundColor: colors.glowBg, boxShadow: `0 0 0 2px ${colors.glowRing}` },
+  marked: { backgroundColor: 'rgba(246, 226, 184, 0.55)', boxShadow: `inset 3px 0 0 ${colors.accent}` },
   gutter: { width: 48, minHeight: 44, alignItems: 'flex-end', paddingRight: space.md },
   number: {
     paddingTop: 13,

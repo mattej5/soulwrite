@@ -241,6 +241,8 @@ export default function Workspace() {
       onToggle={toggle}
       focusRevisionId={focusRev}
       focusParagraphId={focusReq?.id ?? focusPara}
+      marked={focusReq?.ids}
+      markKey={focusReq?.n}
       highlight={highlight}
       hook={shortPost ? { id: hookId, mode: hookMode, count: hookCount, over: Boolean(platform.cutoff && hookText.length > platform.cutoff), onWriteOwn: writeOwnHook } : undefined}
       glow={Boolean(suggestion && liveSelected.length)}
