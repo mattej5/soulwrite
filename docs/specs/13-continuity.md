@@ -2,7 +2,7 @@
 
 The bible and the manuscript window are not enough: a model that sees the last 20 paragraphs and a list of cards still breaks rules, drifts a character, or contradicts a fact set 300 paragraphs back. This spec gives the project a memory (embeddings of every paragraph and card) and a cheap reviewer that reads what that memory retrieves and reports contradictions as notes.
 
-Status: spec only, questions answered 2026-12-01.
+Status: built 2026-12-01 (migrations 0008, 0009; `_shared/embed.ts`, `_shared/review.ts`, `review-section`).
 
 ## What embeddings do and don't do
 
@@ -20,7 +20,7 @@ create table embeddings (
   source_id uuid not null,               -- paragraphs.id or bible_cards.id
   section_id uuid references sections on delete cascade,  -- null for cards
   body_hash text not null,               -- the text embedded, so stale rows are found cheaply
-  embedding halfvec(768) not null,       -- dimension follows the chosen model (decision 1)
+  embedding extensions.halfvec(1536) not null,  -- openai/text-embedding-3-small
   embedded_at timestamptz not null default now(),
   primary key (source, source_id)
 );
@@ -83,3 +83,20 @@ Rules for notes (spec 10 applies):
 3. Retrieval feeds chat, replacing the 20-paragraph window: selection when there is one, retrieval when there isn't, and a question to the author when retrieval is weak.
 4. Embedding calls count toward tokens only, not the daily call limit; reviewer calls count as calls.
 5. Reviewer model: test two or three small models against a contradiction planted in a copy of a Blue Doublet chapter; keep the cheapest that catches it without false alarms. The test copy is deleted after.
+
+## Build notes (2026-12-01)
+
+- Embedding model: `openai/text-embedding-3-small` through OpenRouter, 1536 dimensions, stored as `halfvec`.
+- Refresh is lazy: every reader calls `refreshProject`, which embeds only rows whose sha256 `body_hash` changed. There is no idle batch or separate `embed-index` function yet.
+- Chapter review runs one chunk of 10 paragraphs per `review-section` call, and the client loops with "Reviewing <section>… N of M". A whole chapter in one call hit the Edge Function time limit (about 150 s).
+- Reviewer test on a copy of Blue Doublet Ch 1 with two planted contradictions (singular "Lens of Truth" against the canon rule; the Master Sword grabbed in ¶49 after ¶3 racks it out of reach):
+  - `openai/gpt-oss-120b`: 7 to 23 s per chunk, caught both. Chosen (`REVIEW_MODEL`, default in `reviewModel()`).
+  - DeepSeek v4.1 flash: 20 to 57 s per chunk, missed the sword.
+  - GLM 5.3 flash: calls hung.
+- False alarms on the clean chapter dropped from about 6 to about 5 after these changes:
+  - Only story cards go to the reviewer (premise, character, canon_rule, world_fact, thread). Style and Never cards are left to the deterministic scan.
+  - The server keeps a note only if its quoted text and evidence quote appear in the passages (after normalizing quotes and spaces).
+  - The prompt lists what is not a contradiction (intended change, a character lying, a flashback, a new detail that adds rather than conflicts).
+- Known limits:
+  - The reviewer only sees what retrieval finds. A test rewrite of ¶50 passed although ¶27 removes the doublet, because ¶27 was not in the nearest 12.
+  - Some notes still flag deliberate choices. Dismiss keeps them away for that text.

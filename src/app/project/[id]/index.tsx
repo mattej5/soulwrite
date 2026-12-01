@@ -59,7 +59,16 @@ export default function Workspace() {
   }, [projectId, shortPost]);
 
   const clearToast = useCallback(() => setToast(null), []);
-  const current = sections.find((s) => s.id === sectionId) ?? sections.find((s) => s.is_default_variant) ?? sections[0] ?? null;
+  // A continuity note can ask to show a paragraph anywhere; it wins until the author picks a section.
+  const [handledFocus, setHandledFocus] = useState(0);
+  const pickSection = (id: string) => {
+    setSectionId(id);
+    setHandledFocus(ws.focusRequest?.n ?? 0);
+  };
+  const focusReq = ws.focusRequest && ws.focusRequest.n !== handledFocus ? ws.focusRequest : null;
+  const focusSection = focusReq ? sections.find((s) => (ws.bySection.get(s.id) ?? []).some((p) => p.id === focusReq.id)) : null;
+  const current =
+    focusSection ?? sections.find((s) => s.id === sectionId) ?? sections.find((s) => s.is_default_variant) ?? sections[0] ?? null;
 
   // A selection is the span from the first to the last picked paragraph, prose only.
   const span = useMemo(() => {
@@ -82,8 +91,8 @@ export default function Workspace() {
   const openBible = useCallback(() => {
     setChatOpen(false);
     if (regular) setPanel('bible');
-    else if (project) router.push(`/project/${project.id}/bible`);
-  }, [regular, project]);
+    else if (project) router.push(`/project/${project.id}/bible${current ? `?section=${current.id}` : ''}`);
+  }, [regular, project, current]);
 
   const showRevision = useCallback((id: string) => {
     setChatOpen(false);
@@ -231,7 +240,7 @@ export default function Workspace() {
       selected={liveSelected}
       onToggle={toggle}
       focusRevisionId={focusRev}
-      focusParagraphId={focusPara}
+      focusParagraphId={focusReq?.id ?? focusPara}
       highlight={highlight}
       hook={shortPost ? { id: hookId, mode: hookMode, count: hookCount, over: Boolean(platform.cutoff && hookText.length > platform.cutoff), onWriteOwn: writeOwnHook } : undefined}
       glow={Boolean(suggestion && liveSelected.length)}
@@ -274,7 +283,7 @@ export default function Workspace() {
             accessibilityLabel={
               pendingCards ? `Story bible, ${pendingCards} waiting` : t.threads && openThreads ? `Story bible, ${openThreads} open threads` : 'Story bible'
             }
-            onPress={() => router.push(`/project/${project.id}/bible`)}
+            onPress={() => router.push(`/project/${project.id}/bible${current ? `?section=${current.id}` : ''}`)}
             style={({ pressed }) => [styles.bibleButton, pressed && { backgroundColor: colors.sunk }]}>
             <Icon name={icons.bible} />
             {pendingCards || (t.threads && openThreads) ? (
@@ -315,7 +324,7 @@ export default function Workspace() {
 
       <KeyboardAvoidingView style={styles.body} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {wide && !t.singleSection ? (
-          <SectionList sections={sections} currentId={current?.id ?? null} onPick={setSectionId} onManage={() => setPicker(true)} />
+          <SectionList sections={sections} currentId={current?.id ?? null} onPick={pickSection} onManage={() => setPicker(true)} />
         ) : null}
         <View style={styles.page}>
           {manuscript}
@@ -339,12 +348,12 @@ export default function Workspace() {
               <Chip label={pendingCards ? `Bible (${pendingCards})` : 'Bible'} selected={panel === 'bible'} onPress={() => setPanel('bible')} />
             </View>
             {panel === 'bible' ? (
-              <BiblePanel />
+              <BiblePanel sectionId={current?.id ?? null} />
             ) : current ? (
               <ChatPanel projectId={project.id} sectionId={current.id} selectedIds={span.map((p) => p.id)} onRevision={arrived} onRangeSuggestion={suggested} onShowRevision={showRevision}
                 onOpenBible={openBible}
                 onSectionAdded={(id) => {
-                  setSectionId(id);
+                  pickSection(id);
                   clearSelection();
                 }}
                 onNotice={setToast}
@@ -383,7 +392,7 @@ export default function Workspace() {
             {current ? <ChatPanel projectId={project.id} sectionId={current.id} autoFocus selectedIds={span.map((p) => p.id)} onRevision={arrived} onRangeSuggestion={suggested} onShowRevision={showRevision}
                 onOpenBible={openBible}
                 onSectionAdded={(id) => {
-                  setSectionId(id);
+                  pickSection(id);
                   clearSelection();
                 }}
                 onNotice={setToast}
@@ -416,7 +425,7 @@ export default function Workspace() {
               onOpen={() => {
                 ws.dismissCardUpdate(u.key);
                 if (regular) setPanel('bible');
-                else router.push(`/project/${project.id}/bible`);
+                else router.push(`/project/${project.id}/bible${current ? `?section=${current.id}` : ''}`);
               }}
             />
           ))}
@@ -447,7 +456,7 @@ export default function Workspace() {
         current={current}
         unit={t.sectionLabel}
         onPick={(id) => {
-          setSectionId(id);
+          pickSection(id);
           clearSelection();
           setPicker(false);
         }}

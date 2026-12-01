@@ -2,7 +2,8 @@ import type { SupabaseClient } from 'npm:@supabase/supabase-js@^2';
 import { z } from 'npm:zod@^3';
 
 import type { Para } from './context.ts';
-import { AiError, generate } from './gemini.ts';
+import { AiError } from './gemini.ts';
+import { reviewText } from './review.ts';
 import { scan } from './scan.ts';
 import { smartQuotes, usesCurlyQuotes } from './typography.ts';
 
@@ -37,49 +38,36 @@ export function spanRange(inSection: Para[], ids: string[]): Para[] {
 
 type Check = { passed: boolean; notes: string[] };
 
-const CRITIC =
-  'You are a continuity editor. You check a proposed passage against the story bible and the manuscript. You never rewrite. You report problems.';
-
+// The bible check (spec 13): the deterministic scan plus the cheap continuity reviewer, which reads
+// the passages and cards nearest the proposal from anywhere in the project.
 export async function bibleCheck(
   db: SupabaseClient,
-  ctx: { context: string; banned: string[] },
+  built: { banned: string[]; project: { id: string }; sections: { id: string; label: string }[]; numbers: Map<string, number>; inSection: Para[] },
   range: Para[],
   proposed: { body: string }[],
-  numbers: Map<string, number>,
+  anchorId: string | null = null,
 ): Promise<Check> {
-  const pre = scan(proposed.map((p) => p.body), ctx.banned);
+  const pre = scan(proposed.map((p) => p.body), built.banned);
+  const first = range[0]?.id ?? anchorId;
+  const at = built.inSection.findIndex((p) => p.id === first);
+  const neighbours = at >= 0 ? built.inSection.slice(Math.max(0, at - 2), at + range.length + 2).map((p) => p.id) : [];
   const where = range.length
-    ? `¶${numbers.get(range[0].id) ?? '?'}${range.length > 1 ? `–¶${numbers.get(range[range.length - 1].id) ?? '?'}` : ''}`
+    ? `the proposal for ¶${built.numbers.get(range[0].id) ?? '?'}${range.length > 1 ? `–¶${built.numbers.get(range[range.length - 1].id) ?? '?'}` : ''}`
     : 'a new passage';
   try {
-    const out = await generate(db, {
-      system: CRITIC,
-      prompt: `${ctx.context}
-
-# Proposed replacement for ${where}
-${proposed.map((p, i) => `[new ${i + 1}] ${p.body}`).join('\n\n')}
-
-# Task
-Check the proposed paragraphs for:
-- contradictions with bible cards, LOCKED cards above all;
-- a point-of-view character knowing something they could not know at this point;
-- canon term errors (follow the canon rules exactly, including spelling and number);
-- names or facts that conflict with the manuscript above.
-Ignore style and quality. Each note is one sentence that names the problem and the new paragraph number.
-Return JSON: {"passed": boolean, "notes": [string]}. Empty notes when passed.`,
-      schema: {
-        type: 'object',
-        properties: { passed: { type: 'boolean' }, notes: { type: 'array', items: { type: 'string' } } },
-        required: ['passed', 'notes'],
-        additionalProperties: false,
-      },
-      validate: z.object({ passed: z.boolean(), notes: z.array(z.string().max(400)).max(8) }),
+    const notes = await reviewText(db, {
+      projectId: built.project.id,
+      text: proposed.map((p) => p.body).join('\n\n'),
+      label: where,
+      exclude: [...new Set([...range.map((p) => p.id), ...neighbours])],
+      numbers: built.numbers,
+      sectionLabels: new Map(built.sections.map((s) => [s.id, s.label])),
     });
-    const notes = [...pre, ...out.notes];
-    return { passed: notes.length === 0, notes };
+    const all = [...pre, ...notes.map((n) => n.note)];
+    return { passed: all.length === 0, notes: all };
   } catch (e) {
-    if (!(e instanceof AiError)) throw e;
-    return { passed: false, notes: [...pre, 'The bible check did not run.'] };
+    if (!(e instanceof AiError)) console.error('bible check', e);
+    return { passed: false, notes: [...pre, 'The continuity check did not run.'] };
   }
 }
 

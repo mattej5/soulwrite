@@ -69,7 +69,7 @@ Return JSON: {"proposed": [{"body": string}], "continuity_note": string}.`,
         validate: Output,
       });
 
-      const check = await bibleCheck(db, built, range, out.proposed, built.numbers);
+      const check = await bibleCheck(db, built, range, out.proposed, at_start ? null : (insert_after ?? null));
       const revision = await saveRevision(db, {
         projectId: project_id,
         sectionId: section_id,

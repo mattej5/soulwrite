@@ -1,7 +1,8 @@
 import { PGlite } from '@electric-sql/pglite';
+import { vector } from '@electric-sql/pglite-pgvector';
 import { readFileSync } from 'node:fs';
 
-const db = new PGlite();
+const db = new PGlite({ extensions: { vector } });
 const A = '11111111-1111-1111-1111-111111111111';
 const B = '22222222-2222-2222-2222-222222222222';
 let fails = 0;
@@ -18,7 +19,7 @@ await db.exec(`
 `);
 for (const f of process.argv.slice(2)) await db.exec(readFileSync(f, 'utf8'));
 await db.exec(`
-  grant usage on schema public, auth to authenticated;
+  grant usage on schema public, auth, extensions to authenticated;
   grant all on all tables in schema public to authenticated;
   grant execute on all functions in schema public, auth to authenticated;
 `);
@@ -150,6 +151,20 @@ let voiceErr = null;
 try { await as(A, `insert into voice_profiles (project_id, name) values ($1, 'override')`, [proj]); } catch (e) { voiceErr = e.message; }
 ok(Boolean(voiceErr), 'per-project voice overrides are refused');
 
+// Continuity: nearest passages inside the owner's project, RLS, delete trigger, token-only metering
+const vec = (i) => `[${Array.from({ length: 1536 }, (_, j) => (j === i ? 1 : j === i + 1 ? 0.5 : 0)).join(',')}]`;
+const pids = (await as(A, `select id from paragraphs where section_id = $1 order by position`, [sec])).rows.map((r) => r.id);
+for (let i = 0; i < 3; i++) {
+  await as(A, `insert into embeddings (project_id, source, source_id, section_id, body_hash, embedding) values ($1, 'paragraph', $2, $3, 'h', $4::text::extensions.halfvec)`, [proj, pids[i], sec, vec(i * 10)]);
+}
+const near = await as(A, `select source_id from match_passages($1, $2::text::extensions.halfvec, 2, 'paragraph')`, [proj, vec(10)]);
+ok(near.rows[0]?.source_id === pids[1], 'match_passages returns the nearest paragraph first');
+ok((await as(B, `select source_id from match_passages($1, $2::text::extensions.halfvec, 5, 'paragraph')`, [proj, vec(10)])).rows.length === 0, 'RLS: B gets no passages from A');
+ok((await as(A, `select source_id from match_passages($1, $2::text::extensions.halfvec, 5, 'paragraph', array[$3]::uuid[])`, [proj, vec(10), pids[1]])).rows.every((r) => r.source_id !== pids[1]), 'match_passages honours exclude');
+await as(A, `delete from paragraphs where id = $1`, [pids[2]]);
+ok((await one(A, `select count(*)::int c from embeddings where source_id = $1`, [pids[2]])).c === 0, 'deleting a paragraph deletes its embedding');
+ok((await one(A, `select ai_tokens(100) r`)).r === false, 'ai_tokens refuses an account without access');
+
 // Author inserts write history; deletes cascade without tripping history FKs
 const fresh = (await one(A, `insert into paragraphs (section_id, position, body) values ($1, 50000, 'typed') returning id`, [sec])).id;
 ok((await one(A, `select count(*)::int c from paragraph_history where paragraph_id = $1 and body_before is null`, [fresh])).c === 1, 'author insert writes history');
@@ -174,6 +189,9 @@ ok((await one(A, 'select ai_begin() r')).r.reason === 'daily_limit', 'ai_begin s
 await as(A, 'select ai_finish(100, 40)');
 const use = await one(A, 'select calls, input_tokens::int i, output_tokens::int o from ai_usage');
 ok(use.calls === 2 && use.i === 100 && use.o === 40, 'ai_finish records tokens');
+ok((await one(A, 'select ai_tokens(25) r')).r === true, 'ai_tokens accepts an account with access');
+const after = await one(A, `select calls, input_tokens::int i from ai_usage where day = (now() at time zone 'utc')::date`);
+ok(after.calls === 2 && after.i === 125, 'ai_tokens adds tokens without counting a call');
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

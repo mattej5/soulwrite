@@ -8,7 +8,7 @@ import { colors, fonts, space } from '@/lib/theme';
 import { useWorkspace } from '@/lib/workspace';
 
 export default function Bible() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, section } = useLocalSearchParams<{ id: string; section?: string }>();
   const { project, loading, error, clearError, reload } = useWorkspace();
   const close = () => (router.canGoBack() ? router.back() : router.replace(`/project/${id}`));
 
@@ -25,7 +25,7 @@ export default function Bible() {
         {loading ? (
           <StateView loading body="Loading the bible…" />
         ) : project ? (
-          <BiblePanel />
+          <BiblePanel sectionId={section ?? null} onShown={close} />
         ) : (
           <StateView title="Could not load this project.">
             <Button label="Try again" onPress={reload} />

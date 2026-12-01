@@ -131,6 +131,7 @@ ${sectionEmpty ? 'This section is empty: the author is starting it from zero. Ig
 Bible: when the author states a fact, or your draft introduces a person, place or rule the bible lacks, suggest a card in card_suggestions. Allowed kinds: ${kinds.join(', ')}. The author decides; nothing is added until they do.
 New section: only when the author asks for a new chapter or section, give its label in new_section.
 Ideas: only when the author asks to save something as an idea, put it in save_idea in their words.
+What you read: when "Passages that match the author's message" are given, answer from them and name the ¶ you read. If that block says nothing close was found and the message needs specific passages, ask which paragraphs to include and suggest selecting them; don't guess.
 Truth about what happened: proposals, card suggestions and new sections wait for the author's decision, so never say you added, created or changed them. Say you drafted a proposal, suggested a card, or offered the section. Only a saved idea is done.
 Return JSON matching the schema.`;
 
@@ -164,7 +165,7 @@ export default {
         const b = m[2] ? Math.min(Number(m[2]), a + 19) : a;
         return Array.from({ length: Math.max(1, b - a + 1) }, (_, i) => a + i);
       });
-      const built = await buildContext(db, { projectId: project_id, sectionId: section_id, targetIds: selected_ids, mentions });
+      const built = await buildContext(db, { projectId: project_id, sectionId: section_id, targetIds: selected_ids, mentions, query: message });
       const kinds = CARD_KINDS[built.project.type] ?? [];
       const sectionEmpty = !built.inSection.some((p) => p.kind === 'prose');
 
@@ -196,7 +197,7 @@ export default {
         const after = built.inSection.find((x) => x.id === p.insert_after)?.id ?? null;
         const atStart = !range.length && !after && (p.at_start || sectionEmpty);
         if ((range.length || after || atStart) && range.every((x) => x.kind === 'prose')) {
-          const check = await bibleCheck(db, built, range, proposed, built.numbers);
+          const check = await bibleCheck(db, built, range, proposed, after);
           revision = await saveRevision(db, {
             projectId: project_id,
             sectionId: section_id,

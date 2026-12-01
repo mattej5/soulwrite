@@ -531,6 +531,12 @@
       "verify_jwt": false,
       "import_map": "./functions/start-project/deno.json",
       "entrypoint": "./functions/start-project/index.ts"
+    },
+    "review-section": {
+      "enabled": true,
+      "verify_jwt": false,
+      "import_map": "./functions/review-section/deno.json",
+      "entrypoint": "./functions/review-section/index.ts"
     }
   }
 }

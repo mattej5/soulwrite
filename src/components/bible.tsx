@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
+import { ContinuityPanel } from '@/components/continuity';
 import { Button, Chip, Dialog, Field, Icon, icons } from '@/components/ui';
 import { templates, type CardKind } from '@/lib/templates';
 import { colors, fonts, minTouch, space } from '@/lib/theme';
 import type { BibleCard, CardHistory } from '@/lib/types';
 import { useWorkspace } from '@/lib/workspace';
 
-type Tab = 'all' | 'characters' | 'canon' | 'style' | 'threads';
-const TAB_KINDS: Record<Exclude<Tab, 'all'>, CardKind[]> = {
+type Tab = 'all' | 'characters' | 'canon' | 'style' | 'threads' | 'continuity';
+const TAB_KINDS: Record<Exclude<Tab, 'all' | 'continuity'>, CardKind[]> = {
   characters: ['character'],
   canon: ['premise', 'canon_rule', 'world_fact'],
   style: ['style_rule', 'negative_constraint'],
@@ -20,6 +21,7 @@ const TAB_LABELS: Record<Tab, string> = {
   canon: 'Canon',
   style: 'Style',
   threads: 'Threads',
+  continuity: 'Continuity',
 };
 
 const KIND_LABELS: Record<CardKind, string> = {
@@ -48,7 +50,7 @@ type Draft = {
   thread_state: 'open' | 'paid_off' | null;
 };
 
-export function BiblePanel() {
+export function BiblePanel({ sectionId, onShown }: { sectionId?: string | null; onShown?: () => void } = {}) {
   const { project, sections, cards, addCard, updateCard, deleteCard, freshCards, loadCardHistory, restoreCard } = useWorkspace();
   const [history, setHistory] = useState<CardHistory[] | 'loading' | 'error' | null>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -64,10 +66,10 @@ export function BiblePanel() {
   if (!project) return null;
 
   const t = templates[project.type];
-  const tabs = (['all', 'characters', 'canon', 'style', 'threads'] as Tab[]).filter(
-    (k) => k === 'all' || TAB_KINDS[k].some((kind) => t.cardKinds.includes(kind)),
+  const tabs = (['all', 'characters', 'canon', 'style', 'threads', 'continuity'] as Tab[]).filter(
+    (k) => k === 'all' || (k === 'continuity' ? Boolean(sectionId) : TAB_KINDS[k].some((kind) => t.cardKinds.includes(kind))),
   );
-  const inTab = (c: BibleCard) => tab === 'all' || TAB_KINDS[tab].includes(c.kind);
+  const inTab = (c: BibleCard) => tab === 'all' || (tab !== 'continuity' && TAB_KINDS[tab].includes(c.kind));
   const pending = cards.filter((c) => c.status === 'pending' && inTab(c));
   const active = cards
     .filter((c) => c.status === 'active' && inTab(c))
@@ -79,7 +81,7 @@ export function BiblePanel() {
     );
 
   const startNew = () => {
-    const kind = tab === 'all' ? t.cardKinds[0] : TAB_KINDS[tab].find((k) => t.cardKinds.includes(k))!;
+    const kind = tab === 'all' || tab === 'continuity' ? t.cardKinds[0] : TAB_KINDS[tab].find((k) => t.cardKinds.includes(k))!;
     setDraft({
       kind,
       subject: '',
@@ -125,6 +127,8 @@ export function BiblePanel() {
       </ScrollView>
 
       <ScrollView ref={scroll} contentContainerStyle={styles.list}>
+        {tab === 'continuity' && sectionId ? <ContinuityPanel sectionId={sectionId} onShown={onShown} /> : null}
+        {tab !== 'continuity' ? (<>
         {pending.map((c) => (
           <View key={c.id} style={[styles.card, styles.pending]}>
             <Text style={styles.pendingLabel}>Suggested · needs your OK</Text>
@@ -183,6 +187,7 @@ export function BiblePanel() {
           }}
           style={{ alignSelf: 'flex-start' }}
         />
+        </>) : null}
       </ScrollView>
 
       <Dialog visible={history !== null} title="Bible history" onClose={() => setHistory(null)}>

@@ -14,7 +14,7 @@ export class AiError extends Error {
   }
 }
 
-function config() {
+export function config() {
   const key = (Deno.env.get('OPENROUTER_API_KEY') ?? Deno.env.get('GEMINI_API_KEY'))?.trim();
   const model = Deno.env.get('GEMINI_MODEL')?.trim();
   if (!key || !model) return null;
@@ -24,9 +24,15 @@ function config() {
 
 type Result = { text: string; input: number; output: number };
 
-async function callModel(system: string, prompt: string, schema: object): Promise<Result> {
-  const cfg = config();
-  if (!cfg) throw new AiError(500, 'ai_not_configured');
+const cfg_model = (m?: string) => m ?? config()?.model ?? '';
+
+// A cheap model for the continuity reviewer (spec 13). OpenRouter only.
+export const reviewModel = () => Deno.env.get('REVIEW_MODEL')?.trim() || 'openai/gpt-oss-120b';
+
+async function callModel(system: string, prompt: string, schema: object, model?: string): Promise<Result> {
+  const base = config();
+  if (!base) throw new AiError(500, 'ai_not_configured');
+  const cfg = model && base.openrouter ? { ...base, model } : base;
 
   const res = cfg.openrouter
     ? await fetch(OPENROUTER, {
@@ -73,7 +79,7 @@ async function callModel(system: string, prompt: string, schema: object): Promis
 // The common pipeline: metering, one model call, schema check with one retry, token logging.
 export async function generate<T>(
   supabase: SupabaseClient,
-  opts: { system: string; prompt: string; schema: object; validate: z.ZodType<T> },
+  opts: { system: string; prompt: string; schema: object; validate: z.ZodType<T>; model?: string },
 ): Promise<T> {
   if (!config()) throw new AiError(500, 'ai_not_configured');
   const { data: gate, error } = await supabase.rpc('ai_begin');
@@ -85,7 +91,7 @@ export async function generate<T>(
   let prompt = opts.prompt;
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
-      const r = await callModel(opts.system, prompt, opts.schema);
+      const r = await callModel(opts.system, prompt, opts.schema, opts.model);
       input += r.input;
       output += r.output;
       let parsed: unknown;
@@ -96,6 +102,7 @@ export async function generate<T>(
       }
       const check = opts.validate.safeParse(parsed);
       if (check.success) return check.data;
+      console.error('schema retry', cfg_model(opts.model), check.error.message.slice(0, 200));
       prompt = `${opts.prompt}\n\nYour last answer did not match the schema: ${check.error.message.slice(0, 500)}. Answer again with valid JSON only.`;
     }
     throw new AiError(502, 'bad_model_output');

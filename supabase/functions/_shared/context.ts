@@ -1,5 +1,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@^2';
 
+import { embedTexts, nearest, refreshProject } from './embed.ts';
+
 // Context assembly, in the order from docs/specs/03-ai.md. Every query runs with the user's JWT.
 
 const ROLE =
@@ -16,6 +18,9 @@ export const HARD_RULES = [
 const SAMPLE_WORDS = 600;
 const SAMPLES_TOTAL_WORDS = 1800;
 const WINDOW_MAX = 30;
+const TAIL = 4; // the end of the current section, kept for flow when retrieval picks the rest
+const RETRIEVE = 12;
+const WEAK = 0.3; // below this cosine similarity, nothing counts as close (text-embedding-3-small; tuned in testing)
 const PAGE = 1000;
 
 export type Para = { id: string; section_id: string; position: number; kind: string; body: string; version: number };
@@ -75,7 +80,8 @@ async function allParagraphs(supabase: SupabaseClient, sectionIds: string[]) {
 
 export async function buildContext(
   supabase: SupabaseClient,
-  opts: { projectId: string; sectionId: string; targetIds?: string[]; insertAfter?: string | null; mentions?: number[] },
+  // query: the author's chat message; with nothing targeted, it drives retrieval instead of a fixed window (spec 13).
+  opts: { projectId: string; sectionId: string; targetIds?: string[]; insertAfter?: string | null; mentions?: number[]; query?: string },
 ) {
   const [project, sections, cards, profiles, chat] = await Promise.all([
     fail<{ id: string; type: string; title: string; canon_fidelity: string | null; interview: { description?: string } | null }>(
@@ -117,8 +123,44 @@ export async function buildContext(
     const lo = Math.max(0, Math.min(...idx) - 6);
     const hi = Math.min(inSection.length, Math.max(...idx) + 4);
     window = inSection.slice(lo, hi).slice(0, WINDOW_MAX);
+  } else if (opts.query) {
+    window = inSection.slice(-TAIL);
   } else {
     window = inSection.slice(-20);
+  }
+
+  // Retrieval (spec 13): the passages nearest the message, from anywhere, plus their neighbours for flow.
+  let retrieval: { weak: boolean; block: string } | null = null;
+  if (!idx.length && opts.query) {
+    try {
+      await refreshProject(supabase, opts.projectId);
+      const [vec] = await embedTexts(supabase, [opts.query]);
+      const hits = await nearest(supabase, opts.projectId, vec, RETRIEVE, 'paragraph', window.map((p) => p.id));
+      const weak = !hits.length || hits[0].similarity < WEAK;
+      const label = new Map(sections.map((x) => [x.id, x.label]));
+      const order = new Map(paras.map((p, i) => [p.id, i]));
+      const keep = new Set<string>();
+      for (const h of weak ? [] : hits) {
+        const i = order.get(h.source_id);
+        if (i === undefined) continue;
+        for (const j of [i - 1, i, i + 1]) {
+          const p = paras[j];
+          if (p && p.section_id === paras[i].section_id && p.kind === 'prose') keep.add(p.id);
+        }
+      }
+      const picked = paras.filter((p) => keep.has(p.id) && !window.some((w) => w.id === p.id));
+      retrieval = {
+        weak,
+        block: weak
+          ? "# Passages that match the author's message\n(nothing close was found)"
+          : `# Passages that match the author's message (from anywhere in the work)\n${picked
+              .map((p) => `[¶${numbers.get(p.id) ?? '-'} id=${p.id} · ${label.get(p.section_id) ?? ''}] ${p.body}`)
+              .join('\n\n')}`,
+      };
+    } catch (e) {
+      console.error('retrieval', e);
+      window = inSection.slice(-20);
+    }
   }
 
   // One voice per author; project refinements come from the Never list below.
@@ -171,10 +213,11 @@ export async function buildContext(
             .join('\n\n')
         : '(this section is empty)'),
   );
+  if (retrieval) parts.push(retrieval.block);
   if (chat.length) {
     parts.push(`# Recent chat\n${chat.reverse().map((m) => `${m.role === 'user' ? 'Author' : 'You'}: ${m.body}`).join('\n')}`);
   }
 
   const system = `${ROLE}\n\nHard rules:\n${HARD_RULES.map((r) => `- ${r}`).join('\n')}`;
-  return { system, context: parts.join('\n\n'), project, section, sections, numbers, inSection, banned: profile?.banned_words ?? [] };
+  return { system, context: parts.join('\n\n'), project, section, sections, numbers, inSection, banned: profile?.banned_words ?? [], retrieval };
 }
