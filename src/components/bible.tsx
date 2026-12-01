@@ -120,7 +120,7 @@ export function BiblePanel({ sectionId, onShown }: { sectionId?: string | null; 
 
   return (
     <View style={styles.wrap}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.tabs}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={styles.tabs}>
         {tabs.map((k) => (
           <Chip key={k} label={TAB_LABELS[k]} selected={tab === k} onPress={() => setTab(k)} />
         ))}
