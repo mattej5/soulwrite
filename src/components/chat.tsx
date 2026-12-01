@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Button } from '@/components/ui';
+import { Icon, icons } from '@/components/ui';
 import { loadChat, sendChat, type ChatMessage } from '@/lib/ai';
 import type { Revision } from '@/lib/types';
-import { colors, fonts, radius, space } from '@/lib/theme';
+import { colors, fonts, minTouch, radius, space } from '@/lib/theme';
 
 type Props = {
   projectId: string;
@@ -56,9 +56,7 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
 
   const shown: ChatMessage[] = [
     ...(messages ?? []),
-    ...(pending
-      ? [{ id: 'pending', project_id: projectId, role: 'user' as const, body: pending, meta: {}, created_at: '' }]
-      : []),
+    ...(pending ? [{ id: 'pending', project_id: projectId, role: 'user' as const, body: pending, meta: {}, created_at: '' }] : []),
   ];
 
   return (
@@ -73,13 +71,25 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
           contentContainerStyle={styles.list}
           onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
           ListEmptyComponent={<Text style={styles.empty}>Say what you are working on, or ask about the draft.</Text>}
-          ListFooterComponent={pending ? <Text style={styles.thinking}>Thinking…</Text> : undefined}
+          ListFooterComponent={
+            pending ? (
+              <View style={[styles.bubble, styles.assistant, styles.thinkingBubble]} accessibilityLiveRegion="polite">
+                <ActivityIndicator size="small" color={colors.muted} />
+                <Text style={styles.thinking}>Thinking…</Text>
+              </View>
+            ) : undefined
+          }
           renderItem={({ item }) => (
             <View style={[styles.bubble, item.role === 'user' ? styles.user : styles.assistant]}>
               <Text style={[styles.text, item.role === 'user' && styles.userText]} selectable>
                 {item.body}
               </Text>
-              {item.meta.revision_id ? <Text style={styles.meta}>Proposal in the manuscript</Text> : null}
+              {item.meta.revision_id ? (
+                <View style={styles.metaRow}>
+                  <View style={styles.metaDot} />
+                  <Text style={[styles.meta, { marginTop: 0 }]}>Proposal in the manuscript</Text>
+                </View>
+              ) : null}
               {Array.isArray(item.meta.selected_ids) && item.meta.selected_ids.length ? (
                 <Text style={[styles.meta, styles.userMeta]}>
                   {item.meta.selected_ids.length === 1 ? 'About 1 selected paragraph' : `About ${item.meta.selected_ids.length} selected paragraphs`}
@@ -102,6 +112,7 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
           placeholder={selectedIds.length ? `Ask about ${selectedIds.length} selected…` : 'Talk it out…'}
           placeholderTextColor={colors.muted}
           multiline
+          rows={Platform.OS === 'web' ? 1 : undefined}
           autoFocus={autoFocus}
           style={styles.input}
           onKeyPress={(e) => {
@@ -112,45 +123,70 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
             }
           }}
         />
-        <Button label="Send" kind="primary" disabled={!draft.trim() || Boolean(pending)} onPress={send} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Send"
+          accessibilityState={{ disabled: !draft.trim() || Boolean(pending) }}
+          disabled={!draft.trim() || Boolean(pending)}
+          onPress={send}
+          style={({ pressed }) => [styles.send, (!draft.trim() || Boolean(pending)) && styles.sendOff, pressed && { opacity: 0.8 }]}>
+          <Icon name={icons.send} size={20} color={colors.paper} />
+        </Pressable>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1 },
+  wrap: { flex: 1, backgroundColor: colors.surface },
   list: { padding: space.lg, gap: space.md, flexGrow: 1 },
-  empty: { fontFamily: fonts.sans, fontSize: 15, color: colors.muted },
+  empty: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 22, color: colors.muted, maxWidth: 300 },
   bubble: { maxWidth: '88%', borderRadius: radius.card, paddingHorizontal: space.lg, paddingVertical: space.md },
-  user: { alignSelf: 'flex-end', backgroundColor: colors.ink },
-  assistant: { alignSelf: 'flex-start', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line },
+  user: { alignSelf: 'flex-end', backgroundColor: colors.ink, borderBottomRightRadius: 4 },
+  assistant: { alignSelf: 'flex-start', backgroundColor: colors.paper, borderWidth: 1, borderColor: colors.line, borderBottomLeftRadius: 4 },
   text: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 22, color: colors.ink },
   userText: { color: colors.paper },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: space.sm },
+  metaDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.glowRing },
   meta: { marginTop: space.xs, fontFamily: fonts.sansMedium, fontSize: 12, color: colors.accent },
   userMeta: { color: colors.glowRing },
-  thinking: { fontFamily: fonts.sans, fontSize: 14, color: colors.muted, marginTop: space.sm },
-  error: { fontFamily: fonts.sans, fontSize: 14, color: colors.deleteFg, paddingHorizontal: space.lg },
+  thinkingBubble: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.md },
+  thinking: { fontFamily: fonts.sans, fontSize: 14, color: colors.muted },
+  error: {
+    fontFamily: fonts.sans,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.deleteFg,
+    backgroundColor: colors.deleteBg,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
+  },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: space.sm,
-    padding: space.md,
+    paddingHorizontal: space.lg,
+    paddingTop: space.md,
+    paddingBottom: space.lg,
     borderTopWidth: 1,
     borderTopColor: colors.line,
   },
   input: {
     flex: 1,
-    minHeight: 44,
+    minHeight: minTouch,
     maxHeight: 140,
     borderWidth: 1,
     borderColor: colors.lineStrong,
-    borderRadius: radius.control,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
+    borderRadius: 22,
+    paddingHorizontal: space.lg,
+    paddingTop: 11,
+    paddingBottom: 11,
     fontFamily: fonts.sans,
     fontSize: 16,
+    lineHeight: 22,
     color: colors.ink,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.paper,
   },
+  send: { width: minTouch, height: minTouch, borderRadius: 22, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
+  sendOff: { opacity: 0.35 },
 });

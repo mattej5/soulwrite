@@ -7,9 +7,9 @@ import { BiblePanel } from '@/components/bible';
 import { ChatPanel } from '@/components/chat';
 import { Manuscript } from '@/components/manuscript';
 import { propose } from '@/lib/ai';
-import { Button, Chip, Dialog, ErrorBanner, Field, Toast } from '@/components/ui';
+import { Button, Chip, Dialog, ErrorBanner, Field, Icon, IconButton, Toast, icons } from '@/components/ui';
 import { templates } from '@/lib/templates';
-import { breakpoints, colors, fonts, radius, space } from '@/lib/theme';
+import { breakpoints, colors, fonts, minTouch, radius, space } from '@/lib/theme';
 import type { Revision, Section } from '@/lib/types';
 import { useWorkspace } from '@/lib/workspace';
 
@@ -30,8 +30,7 @@ export default function Workspace() {
   const [writing, setWriting] = useState(false);
 
   const clearToast = useCallback(() => setToast(null), []);
-  const current =
-    sections.find((s) => s.id === sectionId) ?? sections.find((s) => s.is_default_variant) ?? sections[0] ?? null;
+  const current = sections.find((s) => s.id === sectionId) ?? sections.find((s) => s.is_default_variant) ?? sections[0] ?? null;
 
   // A selection is the span from the first to the last picked paragraph, prose only.
   const span = useMemo(() => {
@@ -99,26 +98,31 @@ export default function Workspace() {
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       {error ? <ErrorBanner text={error} onClose={clearError} /> : null}
       <View style={styles.bar}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back to projects" onPress={() => router.navigate('/')} style={styles.icon}>
-          <Text style={styles.iconText}>‹</Text>
-        </Pressable>
-        <View style={{ flex: 1 }}>
+        <IconButton icon={icons.back} label="Back to projects" onPress={() => router.navigate('/')} />
+        <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
             {project.title}
           </Text>
           {!t.singleSection && current && !wide ? (
             <Pressable accessibilityRole="button" accessibilityLabel="Choose section" onPress={() => setPicker(true)} style={styles.picker}>
               <Text style={styles.pickerText} numberOfLines={1}>
-                {current.label} ▾
+                {current.label}
               </Text>
+              <Icon name={icons.down} size={16} color={colors.muted} />
             </Pressable>
           ) : null}
         </View>
         {!regular ? (
-          <Pressable accessibilityRole="button" onPress={() => router.push(`/project/${project.id}/bible`)} style={styles.bibleButton}>
-            <Text style={styles.bibleText}>Bible</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              pendingCards ? `Story bible, ${pendingCards} waiting` : t.threads && openThreads ? `Story bible, ${openThreads} open threads` : 'Story bible'
+            }
+            onPress={() => router.push(`/project/${project.id}/bible`)}
+            style={({ pressed }) => [styles.bibleButton, pressed && { backgroundColor: colors.sunk }]}>
+            <Icon name={icons.bible} />
             {pendingCards || (t.threads && openThreads) ? (
-              <Text style={styles.badge}>{pendingCards || openThreads}</Text>
+              <Text style={[styles.badge, !pendingCards && styles.badgeQuiet]}>{pendingCards || openThreads}</Text>
             ) : null}
           </Pressable>
         ) : null}
@@ -136,13 +140,19 @@ export default function Workspace() {
               blocked={spanHasNonProse}
               busy={writing}
               onClear={() => setSelected([])}
-              onRewrite={(intent) => rewrite(span.map((p) => p.id), null, intent)}
+              onRewrite={(intent) =>
+                rewrite(
+                  span.map((p) => p.id),
+                  null,
+                  intent,
+                )
+              }
             />
           ) : null}
         </View>
         {regular ? (
           <View style={styles.panel}>
-            <View style={styles.panelTabs}>
+            <View style={styles.panelTabs} accessibilityRole="tablist">
               <Chip label="Chat" selected={panel === 'chat'} onPress={() => setPanel('chat')} />
               <Chip label={pendingCards ? `Bible (${pendingCards})` : 'Bible'} selected={panel === 'bible'} onPress={() => setPanel('bible')} />
             </View>
@@ -156,21 +166,31 @@ export default function Workspace() {
       </KeyboardAvoidingView>
 
       {!regular && current && !selected.length ? (
-        <Pressable accessibilityRole="button" onPress={() => setChatOpen(true)} style={styles.talkBar}>
-          <Text style={styles.talkText}>Talk it out…</Text>
-        </Pressable>
+        <View style={styles.peek}>
+          <View style={styles.handle} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Talk it out" onPress={() => setChatOpen(true)} style={styles.talkBar}>
+            <Text style={styles.talkText}>Talk it out…</Text>
+          </Pressable>
+        </View>
       ) : null}
 
       <Modal visible={chatOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setChatOpen(false)}>
         <SafeAreaView style={styles.safe}>
           <View style={styles.sheetBar}>
-            <Text style={styles.title}>Talk it out</Text>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.title} accessibilityRole="header">
+                Talk it out
+              </Text>
+              {current && !t.singleSection ? (
+                <Text style={styles.sheetSub} numberOfLines={1}>
+                  {current.label}
+                </Text>
+              ) : null}
+            </View>
             <Button label="Done" kind="plain" onPress={() => setChatOpen(false)} />
           </View>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-            {current ? (
-              <ChatPanel projectId={project.id} sectionId={current.id} autoFocus selectedIds={span.map((p) => p.id)} onRevision={arrived} />
-            ) : null}
+            {current ? <ChatPanel projectId={project.id} sectionId={current.id} autoFocus selectedIds={span.map((p) => p.id)} onRevision={arrived} /> : null}
           </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
@@ -216,32 +236,46 @@ function IntentBar({ count, blocked, busy, onClear, onRewrite }: IntentBarProps)
   return (
     <View style={styles.intentBar}>
       {blocked ? <Text style={styles.warn}>Only prose can be rewritten. Leave scene breaks and notes out of the selection.</Text> : null}
+      <Text style={styles.intentLabel} nativeID="intent-label">
+        {count === 1 ? 'What should change in this paragraph?' : `What should change in these ${count} paragraphs?`}
+      </Text>
       <TextInput
         aria-label="What should change"
         value={intent}
         onChangeText={setIntent}
-        placeholder="What should change?"
+        placeholder="Describe the change"
         placeholderTextColor={colors.muted}
         style={styles.intentInput}
         onSubmitEditing={() => ready && onRewrite(intent.trim())}
       />
       <View style={{ flexDirection: 'row', gap: space.sm }}>
-        <Button label="Clear" onPress={onClear} disabled={busy} />
+        <Button label="Clear" onPress={onClear} disabled={busy} style={{ minHeight: 50 }} />
         <Button
           label={busy ? 'Writing…' : count === 1 ? 'Rewrite 1 paragraph' : `Rewrite ${count} paragraphs`}
           kind="primary"
           disabled={!ready}
           onPress={() => onRewrite(intent.trim())}
-          style={{ flex: 1 }}
+          style={{ flex: 1, minHeight: 50 }}
         />
       </View>
     </View>
   );
 }
 
-function SectionList({ sections, currentId, onPick, onManage }: { sections: Section[]; currentId: string | null; onPick: (id: string) => void; onManage: () => void }) {
+function SectionList({
+  sections,
+  currentId,
+  onPick,
+  onManage,
+}: {
+  sections: Section[];
+  currentId: string | null;
+  onPick: (id: string) => void;
+  onManage: () => void;
+}) {
   return (
-    <ScrollView style={styles.chapters} contentContainerStyle={{ padding: space.md, gap: space.xs }}>
+    <ScrollView style={styles.chapters} contentContainerStyle={{ paddingHorizontal: space.lg, paddingVertical: space.xl, gap: space.xs }}>
+      <Text style={styles.chaptersLabel}>Sections</Text>
       {sections.map((s) => (
         <Pressable
           key={s.id}
@@ -280,7 +314,15 @@ function SectionDialog({ visible, onClose, sections, current, unit, onPick }: Se
   return (
     <Dialog
       visible={visible}
-      title={mode === 'add' ? `New ${unit.toLowerCase()}` : mode === 'rename' ? `Rename ${unit.toLowerCase()}` : mode === 'delete' ? `Delete "${current?.label}"?` : `${unit}s`}
+      title={
+        mode === 'add'
+          ? `New ${unit.toLowerCase()}`
+          : mode === 'rename'
+            ? `Rename ${unit.toLowerCase()}`
+            : mode === 'delete'
+              ? `Delete "${current?.label}"?`
+              : `${unit}s`
+      }
       onClose={close}>
       {mode === 'list' ? (
         <>
@@ -350,10 +392,21 @@ function SectionDialog({ visible, onClose, sections, current, unit, onPick }: Se
 
 function Skeleton() {
   return (
-    <SafeAreaView style={[styles.safe, { padding: space.xl, gap: space.md }]} accessibilityLabel="Loading">
-      {[0.5, 1, 0.92, 0.97, 0.6, 1, 0.88].map((w, i) => (
-        <View key={i} style={[styles.skeleton, { width: `${w * 100}%`, maxWidth: 680 }, i === 0 && { height: 28, marginBottom: space.lg }]} />
-      ))}
+    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']} accessibilityLabel="Loading">
+      <View style={[styles.bar, { paddingLeft: space.lg }]}>
+        <View style={[styles.skeleton, { width: 180, height: 20 }]} />
+      </View>
+      <View style={{ width: '100%', maxWidth: 760, alignSelf: 'center', padding: space.xl, gap: space.xl }}>
+        {[1, 0.92, 0.97, 0.6, 1, 0.88].map((w, i) => (
+          <View key={i} style={{ flexDirection: 'row', gap: space.md }}>
+            <View style={[styles.skeleton, { width: 18, height: 12, marginTop: 4 }]} />
+            <View style={{ flex: 1, gap: space.sm }}>
+              <View style={[styles.skeleton, { width: '100%' }]} />
+              <View style={[styles.skeleton, { width: `${w * 100}%` }]} />
+            </View>
+          </View>
+        ))}
+      </View>
     </SafeAreaView>
   );
 }
@@ -363,79 +416,123 @@ const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
+    gap: space.xs,
+    minHeight: 60,
     paddingHorizontal: space.sm,
-    paddingVertical: space.sm,
+    paddingVertical: space.xs,
     borderBottomWidth: 1,
     borderBottomColor: colors.line,
+    backgroundColor: colors.paper,
   },
-  icon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  iconText: { fontSize: 30, color: colors.ink, marginTop: -4 },
-  title: { fontFamily: fonts.serifBold, fontSize: 18, color: colors.ink },
-  picker: { minHeight: 28, justifyContent: 'center', alignSelf: 'flex-start' },
-  pickerText: { fontFamily: fonts.sansMedium, fontSize: 14, color: colors.accent },
+  title: { fontFamily: fonts.serifBold, fontSize: 18, lineHeight: 24, color: colors.ink },
+  picker: { minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start' },
+  pickerText: { fontFamily: fonts.sans, fontSize: 13, color: colors.muted, flexShrink: 1 },
   bibleButton: {
-    minHeight: 44,
-    paddingHorizontal: space.md,
-    flexDirection: 'row',
+    width: minTouch,
+    height: minTouch,
+    borderRadius: radius.chip,
     alignItems: 'center',
-    gap: space.xs,
-    borderRadius: radius.control,
-    borderWidth: 1,
-    borderColor: colors.lineStrong,
+    justifyContent: 'center',
   },
-  bibleText: { fontFamily: fonts.sansMedium, fontSize: 15, color: colors.ink },
   badge: {
-    minWidth: 20,
-    paddingHorizontal: 6,
-    borderRadius: 10,
+    position: 'absolute',
+    top: 2,
+    right: 0,
+    minWidth: 18,
+    paddingHorizontal: 5,
+    borderRadius: 9,
     overflow: 'hidden',
     backgroundColor: colors.accent,
     color: colors.surface,
     fontFamily: fonts.sansBold,
-    fontSize: 12,
+    fontSize: 11,
+    lineHeight: 18,
     textAlign: 'center',
-    lineHeight: 20,
   },
+  badgeQuiet: { backgroundColor: colors.sunk, color: colors.ink2 },
   body: { flex: 1, flexDirection: 'row' },
-  page: { flex: 1, maxWidth: 760, width: '100%', alignSelf: 'stretch', marginHorizontal: 'auto' },
-  panel: { width: 380, borderLeftWidth: 1, borderLeftColor: colors.line, backgroundColor: colors.paper },
-  panelTabs: { flexDirection: 'row', gap: space.sm, padding: space.lg, paddingBottom: 0 },
-  talkBar: {
-    margin: space.md,
-    minHeight: 48,
-    justifyContent: 'center',
-    paddingHorizontal: space.lg,
-    borderRadius: radius.control,
-    borderWidth: 1,
-    borderColor: colors.lineStrong,
-    backgroundColor: colors.surface,
-  },
-  talkText: { fontFamily: fonts.sans, fontSize: 16, color: colors.muted },
-  sheetBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingVertical: space.sm },
-  chapters: { width: 220, flexGrow: 0, borderRightWidth: 1, borderRightColor: colors.line },
-  chapter: { minHeight: 40, justifyContent: 'center', paddingHorizontal: space.md, borderRadius: radius.control },
-  chapterOn: { backgroundColor: colors.sunk },
-  chapterText: { fontFamily: fonts.sans, fontSize: 14, color: colors.ink2 },
-  chapterTextOn: { fontFamily: fonts.sansBold, color: colors.ink },
-  intentBar: {
+  page: { flex: 1, maxWidth: 820, width: '100%', alignSelf: 'stretch', marginHorizontal: 'auto' },
+  panel: { width: 380, borderLeftWidth: 1, borderLeftColor: colors.line, backgroundColor: colors.surface },
+  panelTabs: {
+    flexDirection: 'row',
     gap: space.sm,
-    padding: space.md,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  peek: {
+    gap: space.sm,
+    paddingTop: space.sm,
+    paddingHorizontal: space.lg,
+    paddingBottom: space.lg,
+    backgroundColor: colors.surface,
     borderTopWidth: 1,
     borderTopColor: colors.line,
-    backgroundColor: colors.surface,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    boxShadow: '0 -6px 18px rgba(30,26,21,0.06)',
   },
-  intentInput: {
-    minHeight: 44,
-    paddingHorizontal: space.md,
+  handle: { alignSelf: 'center', width: 36, height: 5, borderRadius: 3, backgroundColor: colors.lineStrong },
+  talkBar: {
+    minHeight: minTouch,
+    justifyContent: 'center',
+    paddingHorizontal: space.lg,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: colors.lineStrong,
-    borderRadius: radius.control,
+    backgroundColor: colors.paper,
+  },
+  talkText: { fontFamily: fonts.sans, fontSize: 16, color: colors.muted },
+  sheetBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingLeft: space.xl,
+    paddingRight: space.sm,
+    paddingVertical: space.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  sheetSub: { fontFamily: fonts.sans, fontSize: 13, color: colors.muted },
+  chapters: { width: 240, flexGrow: 0, borderRightWidth: 1, borderRightColor: colors.line },
+  chaptersLabel: {
+    fontFamily: fonts.sansBold,
+    fontSize: 12,
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    color: colors.muted,
+    paddingHorizontal: 10,
+    paddingBottom: space.sm,
+  },
+  chapter: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 10, paddingVertical: space.sm, borderRadius: 10 },
+  chapterOn: { backgroundColor: colors.ink },
+  chapterText: { fontFamily: fonts.sans, fontSize: 15, color: colors.ink },
+  chapterTextOn: { fontFamily: fonts.sansBold, color: colors.paper },
+  intentBar: {
+    gap: space.sm,
+    paddingTop: space.lg,
+    paddingHorizontal: space.lg,
+    paddingBottom: space.lg,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    backgroundColor: colors.surface,
+    boxShadow: '0 -6px 18px rgba(30,26,21,0.06)',
+  },
+  intentLabel: { fontFamily: fonts.sansBold, fontSize: 13, color: colors.ink2 },
+  intentInput: {
+    minHeight: minTouch,
+    paddingHorizontal: space.lg,
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    borderRadius: 22,
     fontFamily: fonts.sans,
-    fontSize: 16,
+    fontSize: 15,
     color: colors.ink,
     backgroundColor: colors.paper,
   },
-  warn: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 21, color: colors.ink2 },
-  skeleton: { height: 16, borderRadius: 8, backgroundColor: colors.sunk },
+  warn: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 22, color: colors.ink2 },
+  skeleton: { height: 14, borderRadius: 7, backgroundColor: colors.sunk },
 });

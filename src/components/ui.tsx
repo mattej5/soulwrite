@@ -25,6 +25,10 @@ export const icons = {
     web: 'account_circle',
   },
   mail: { ios: 'envelope', android: 'mail', web: 'mail' },
+  bible: { ios: 'book', android: 'menu_book', web: 'menu_book' },
+  check: { ios: 'checkmark', android: 'check', web: 'check' },
+  send: { ios: 'arrow.up', android: 'arrow_upward', web: 'arrow_upward' },
+  down: { ios: 'chevron.down', android: 'expand_more', web: 'expand_more' },
 } satisfies Record<string, IconName>;
 
 export function Icon({ name, size = 22, color = colors.ink }: { name: IconName; size?: number; color?: string }) {

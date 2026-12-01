@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { ProposalCard } from '@/components/proposal';
-import { Button } from '@/components/ui';
-import { colors, fonts, radius, space } from '@/lib/theme';
+import { Button, Icon, icons } from '@/components/ui';
+import { breakpoints, colors, fonts, radius, space } from '@/lib/theme';
 import type { Paragraph, Revision } from '@/lib/types';
 import { useWorkspace } from '@/lib/workspace';
 
@@ -63,12 +63,11 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const lastTap = useRef<{ id: string; at: number } | null>(null);
+  const compact = useWindowDimensions().width < breakpoints.regular;
+  const proseSize = compact ? styles.proseCompact : null;
   const list = useRef<FlatList<Item>>(null);
 
-  const open = useMemo(
-    () => revisions.filter((r) => r.section_id === sectionId && (r.status === 'pending' || r.status === 'stale')),
-    [revisions, sectionId],
-  );
+  const open = useMemo(() => revisions.filter((r) => r.section_id === sectionId && (r.status === 'pending' || r.status === 'stale')), [revisions, sectionId]);
   const items = useMemo(() => layout(paragraphs, open), [paragraphs, open]);
   const byId = useMemo(() => new Map(paragraphs.map((p) => [p.id, p])), [paragraphs]);
   const chosen = new Set(selected);
@@ -146,7 +145,7 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
   if (!paragraphs.length) {
     return (
       <View style={styles.empty}>
-        <Text style={styles.emptyText}>Nothing here yet. Talk it out, or start typing.</Text>
+        <Text style={[styles.emptyText, proseSize]}>Nothing here yet. Talk it out, or start typing.</Text>
         <Button label="Start typing" onPress={startTyping} />
       </View>
     );
@@ -161,10 +160,15 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
         list.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
         setTimeout(() => list.current?.scrollToIndex({ index: info.index, viewPosition: 0.2 }), 120);
       }}
-      contentContainerStyle={styles.list}
+      contentContainerStyle={[styles.list, compact && styles.listCompact]}
       keyboardShouldPersistTaps="handled"
       initialNumToRender={30}
-      ListFooterComponent={<Button label="+ Paragraph" kind="plain" onPress={startTyping} style={styles.add} />}
+      ListFooterComponent={
+        <Pressable accessibilityRole="button" onPress={startTyping} style={({ pressed }) => [styles.add, pressed && { opacity: 0.7 }]}>
+          <Icon name={icons.add} size={18} color={colors.accent} />
+          <Text style={styles.addText}>Paragraph</Text>
+        </Pressable>
+      }
       renderItem={({ item: it }) => {
         if (it.type === 'rev') {
           return (
@@ -183,58 +187,64 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
         const n = numbers.get(item.id);
         const on = chosen.has(item.id);
         return (
-        <View style={[styles.row, on && styles.selected]}>
-          {item.kind === 'prose' ? (
-            <Pressable
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: on }}
-              accessibilityLabel={n ? `Select paragraph ${n}` : 'Select paragraph'}
-              onPress={() => onToggle(item.id)}
-              style={styles.gutter}>
-              <Text style={[styles.number, on && styles.numberOn]}>{on ? '✓' : (n ?? '')}</Text>
-            </Pressable>
-          ) : (
-            <View style={styles.gutter} />
-          )}
-          {editing === item.id ? (
-            <Editor
-              paragraph={item}
-              onSplit={(text) => split(item, text)}
-              onEmptyBackspace={() => removeEmpty(item)}
-              onDone={(body) => {
-                setEditing((cur) => (cur === item.id ? null : cur));
-                if (body !== item.body) saveParagraph(item.id, body);
-              }}
-            />
-          ) : (
-            <Pressable
-              style={styles.body}
-              onPress={(e) => tap(item, e.timeStamp)}
-              accessibilityHint={clickToEdit ? 'Click to edit' : 'Double-tap to edit'}>
-              <ParagraphText p={item} />
-            </Pressable>
-          )}
-        </View>
+          <View style={[styles.row, on && styles.selected]}>
+            {item.kind === 'prose' ? (
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: on }}
+                accessibilityLabel={n ? `Select paragraph ${n}` : 'Select paragraph'}
+                onPress={() => onToggle(item.id)}
+                style={styles.gutter}>
+                {on ? (
+                  <View style={styles.check}>
+                    <Icon name={icons.check} size={14} color={colors.glowBg} />
+                  </View>
+                ) : (
+                  <Text style={styles.number}>{n ?? ''}</Text>
+                )}
+              </Pressable>
+            ) : (
+              <View style={styles.gutter} />
+            )}
+            {editing === item.id ? (
+              <Editor
+                paragraph={item}
+                compact={compact}
+                onSplit={(text) => split(item, text)}
+                onEmptyBackspace={() => removeEmpty(item)}
+                onDone={(body) => {
+                  setEditing((cur) => (cur === item.id ? null : cur));
+                  if (body !== item.body) saveParagraph(item.id, body);
+                }}
+              />
+            ) : (
+              <Pressable style={styles.body} onPress={(e) => tap(item, e.timeStamp)} accessibilityHint={clickToEdit ? 'Click to edit' : 'Double-tap to edit'}>
+                <ParagraphText p={item} compact={compact} />
+              </Pressable>
+            )}
+          </View>
         );
       }}
     />
   );
 }
 
-function ParagraphText({ p }: { p: Paragraph }) {
+function ParagraphText({ p, compact }: { p: Paragraph; compact: boolean }) {
+  const size = compact ? styles.proseCompact : null;
   if (p.kind === 'break') return <Text style={styles.break}>⁂</Text>;
-  if (p.kind === 'note') return <Text style={[styles.prose, styles.note]}>{p.body}</Text>;
-  return <Text style={[styles.prose, !p.body && styles.blank]}>{p.body || ' '}</Text>;
+  if (p.kind === 'note') return <Text style={[styles.prose, size, styles.note]}>{p.body}</Text>;
+  return <Text style={[styles.prose, size, !p.body && styles.blank]}>{p.body || ' '}</Text>;
 }
 
 type EditorProps = {
   paragraph: Paragraph;
+  compact: boolean;
   onSplit: (text: string) => void;
   onEmptyBackspace: () => void;
   onDone: (body: string) => void;
 };
 
-function Editor({ paragraph, onSplit, onEmptyBackspace, onDone }: EditorProps) {
+function Editor({ paragraph, compact, onSplit, onEmptyBackspace, onDone }: EditorProps) {
   const [text, setText] = useState(paragraph.body);
   const handled = useRef(false);
 
@@ -261,31 +271,40 @@ function Editor({ paragraph, onSplit, onEmptyBackspace, onDone }: EditorProps) {
       onBlur={() => {
         if (!handled.current) onDone(text);
       }}
-      style={[styles.prose, styles.editor, paragraph.kind === 'note' && styles.note]}
+      style={[styles.prose, compact && styles.proseCompact, styles.editor, paragraph.kind === 'note' && styles.note]}
     />
   );
 }
 
 const styles = StyleSheet.create({
-  list: { paddingVertical: space.xl, paddingRight: space.xl, paddingBottom: 160 },
-  row: { flexDirection: 'row', alignItems: 'flex-start' },
-  selected: { backgroundColor: colors.glowBg, borderRadius: radius.control },
-  gutter: { width: 48, minHeight: 44 },
-  numberOn: { color: colors.accentDeep, fontFamily: fonts.sansBold },
+  list: { paddingTop: space.xxl, paddingRight: space.xxxl, paddingLeft: space.sm, paddingBottom: 160 },
+  listCompact: { paddingTop: space.xl, paddingRight: space.lg, paddingLeft: space.xs },
+  row: { flexDirection: 'row', alignItems: 'flex-start', borderRadius: radius.control, marginBottom: space.xs },
+  selected: { backgroundColor: colors.glowBg, boxShadow: `0 0 0 2px ${colors.glowRing}` },
+  gutter: { width: 48, minHeight: 44, alignItems: 'flex-end', paddingRight: space.md },
   number: {
-    paddingTop: 14,
-    paddingRight: space.md,
+    paddingTop: 13,
     textAlign: 'right',
     fontFamily: fonts.sans,
     fontSize: 12,
     color: colors.muted,
     fontVariant: ['tabular-nums'],
   },
-  body: { flex: 1, paddingVertical: space.sm, borderRadius: radius.control },
-  prose: { fontFamily: fonts.serif, fontSize: 18, lineHeight: 30, color: colors.ink },
+  check: {
+    marginTop: 10,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: colors.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  body: { flex: 1, paddingVertical: space.sm, paddingRight: space.sm, borderRadius: radius.control },
+  prose: { fontFamily: fonts.serif, fontSize: 18, lineHeight: 29, color: colors.ink },
+  proseCompact: { fontSize: 17, lineHeight: 27 },
   blank: { color: colors.muted },
-  note: { fontStyle: 'italic', paddingLeft: space.xl, color: colors.ink2 },
-  break: { textAlign: 'center', fontSize: 18, color: colors.muted, paddingVertical: space.sm },
+  note: { fontStyle: 'italic', paddingLeft: space.lg, borderLeftWidth: 2, borderLeftColor: colors.line, color: colors.ink2 },
+  break: { textAlign: 'center', fontSize: 18, letterSpacing: 6, color: colors.muted, paddingVertical: space.md },
   editor: {
     flex: 1,
     marginVertical: space.xs,
@@ -296,8 +315,28 @@ const styles = StyleSheet.create({
     borderColor: colors.glowRing,
     backgroundColor: colors.surface,
     textAlignVertical: 'top',
+    boxShadow: `0 0 0 3px ${colors.glowBg}`,
   },
-  empty: { padding: space.xl, gap: space.lg, alignItems: 'flex-start' },
-  emptyText: { fontFamily: fonts.serif, fontSize: 18, lineHeight: 28, color: colors.muted },
-  add: { alignSelf: 'flex-start', marginLeft: 48 },
+  empty: {
+    margin: space.xl,
+    padding: space.xxl,
+    gap: space.lg,
+    alignItems: 'flex-start',
+    borderRadius: radius.card,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.lineStrong,
+  },
+  emptyText: { fontFamily: fonts.serif, fontSize: 18, lineHeight: 29, color: colors.ink2 },
+  add: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    marginLeft: 48,
+    marginTop: space.md,
+    paddingRight: space.md,
+  },
+  addText: { fontFamily: fonts.sansMedium, fontSize: 15, color: colors.accent },
 });

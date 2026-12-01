@@ -1,9 +1,9 @@
 import { diffWords } from 'diff';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type TextStyle } from 'react-native';
 
-import { Button } from '@/components/ui';
-import { colors, fonts, radius, space } from '@/lib/theme';
+import { Icon, icons } from '@/components/ui';
+import { breakpoints, colors, fonts, minTouch, radius, space } from '@/lib/theme';
 import type { Revision } from '@/lib/types';
 
 type Props = {
@@ -20,23 +20,34 @@ export function ProposalCard({ revision: r, stale, label, busy, onKeep, onToss, 
   const [showNotes, setShowNotes] = useState(false);
   const notes = r.bible_check?.notes ?? [];
   const rows = Math.max(r.original.length, r.proposed.length);
+  const compact = useWindowDimensions().width < breakpoints.regular;
+  const prose = compact ? [styles.prose, styles.proseCompact] : styles.prose;
 
   return (
     <View style={styles.card} accessibilityLabel={`Proposal for ${label}`}>
       <View style={styles.chips}>
         {r.intent ? (
           <Text style={styles.intent} numberOfLines={2}>
-            {r.intent}
+            Intent: {r.intent}
           </Text>
         ) : null}
         {r.bible_check ? (
           r.bible_check.passed ? (
-            <Text style={[styles.check, styles.passed]}>Bible check passed</Text>
+            <View style={[styles.check, styles.passed]}>
+              <Icon name={icons.check} size={14} color={colors.insertFg} />
+              <Text style={[styles.checkText, { color: colors.insertFg }]}>Bible check passed</Text>
+            </View>
           ) : (
-            <Pressable accessibilityRole="button" accessibilityState={{ expanded: showNotes }} onPress={() => setShowNotes((v) => !v)}>
-              <Text style={[styles.check, styles.flagged]}>
-                {notes.length === 1 ? '1 note' : `${notes.length} notes`} {showNotes ? '▴' : '▾'}
-              </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showNotes }}
+              onPress={() => setShowNotes((v) => !v)}
+              hitSlop={8}
+              style={[styles.check, styles.flagged]}>
+              <Text style={[styles.checkText, { color: colors.accentDeep }]}>{notes.length === 1 ? '1 note' : `${notes.length} notes`}</Text>
+              <View style={showNotes ? { transform: [{ rotate: '180deg' }] } : undefined}>
+                <Icon name={icons.down} size={16} color={colors.accentDeep} />
+              </View>
             </Pressable>
           )
         ) : null}
@@ -53,15 +64,19 @@ export function ProposalCard({ revision: r, stale, label, busy, onKeep, onToss, 
         </View>
       ) : null}
 
-      {stale ? <Text style={styles.stale}>The text changed. Redo this proposal?</Text> : null}
+      {stale ? (
+        <Text style={styles.stale} accessibilityRole="alert">
+          The text changed. Redo this proposal?
+        </Text>
+      ) : null}
 
       <View style={{ gap: space.md, opacity: stale ? 0.55 : 1 }}>
         {Array.from({ length: rows }, (_, i) => {
           const o = r.original[i];
           const p = r.proposed[i];
-          if (o && p) return <Changed key={i} before={o.body} after={p.body} />;
-          if (p) return <Added key={i} body={p.body} />;
-          return <Removed key={i} body={o.body} />;
+          if (o && p) return <Changed key={i} before={o.body} after={p.body} prose={prose} />;
+          if (p) return <Added key={i} body={p.body} prose={prose} />;
+          return <Removed key={i} body={o.body} prose={prose} />;
         })}
       </View>
 
@@ -73,28 +88,40 @@ export function ProposalCard({ revision: r, stale, label, busy, onKeep, onToss, 
       ) : null}
 
       <View style={styles.buttons}>
-        <Button label="Toss" onPress={onToss} disabled={busy} style={{ flex: 1 }} />
-        {stale ? (
-          <Button label="Redo" kind="primary" onPress={onRedo} disabled={busy} style={{ flex: 1 }} />
-        ) : (
-          <Button label="Keep" kind="primary" onPress={onKeep} disabled={busy} style={{ flex: 1 }} />
-        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: busy }}
+          disabled={busy}
+          onPress={onToss}
+          style={({ pressed }) => [styles.action, styles.toss, busy && styles.off, pressed && { backgroundColor: colors.deleteBg }]}>
+          <Text style={[styles.actionText, { color: colors.deleteFg }]}>Toss</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: busy }}
+          disabled={busy}
+          onPress={stale ? onRedo : onKeep}
+          style={({ pressed }) => [styles.action, styles.keep, busy && styles.off, pressed && { opacity: 0.8 }]}>
+          <Text style={[styles.actionText, { color: colors.paper }]}>{stale ? 'Redo' : 'Keep'}</Text>
+        </Pressable>
       </View>
     </View>
   );
 }
 
-function Changed({ before, after }: { before: string; after: string }) {
+type ProseStyle = StyleProp<TextStyle>;
+
+function Changed({ before, after, prose }: { before: string; after: string; prose: ProseStyle }) {
   if (before === after) {
     return (
-      <Text style={[styles.prose, styles.dim]}>
+      <Text style={[prose, styles.dim]}>
         {after} <Text style={styles.unchanged}>(unchanged)</Text>
       </Text>
     );
   }
   const parts = diffWords(before, after);
   return (
-    <Text style={styles.prose}>
+    <Text style={prose}>
       {parts.map((part, i) =>
         part.removed && parts[i + 1]?.added && !/\s$/.test(part.value) ? (
           <Text key={i}>
@@ -118,20 +145,20 @@ function Changed({ before, after }: { before: string; after: string }) {
   );
 }
 
-function Added({ body }: { body: string }) {
+function Added({ body, prose }: { body: string; prose: ProseStyle }) {
   return (
     <View style={styles.added} accessibilityLabel="New paragraph">
       <Text style={styles.plus}>+</Text>
-      <Text style={[styles.prose, { flex: 1 }]}>{body}</Text>
+      <Text style={[prose, styles.addedText]}>{body}</Text>
     </View>
   );
 }
 
-function Removed({ body }: { body: string }) {
+function Removed({ body, prose }: { body: string; prose: ProseStyle }) {
   const [open, setOpen] = useState(false);
   return (
     <View accessibilityLabel="Removed paragraph">
-      <Text style={[styles.prose, styles.del]} numberOfLines={open ? undefined : 2}>
+      <Text style={[prose, styles.del]} numberOfLines={open ? undefined : 2}>
         {body}
       </Text>
       <Pressable accessibilityRole="button" onPress={() => setOpen((v) => !v)} style={styles.show}>
@@ -143,51 +170,79 @@ function Removed({ body }: { body: string }) {
 
 const styles = StyleSheet.create({
   card: {
-    marginLeft: 48,
+    marginLeft: 40,
     marginVertical: space.md,
     padding: space.lg,
     gap: space.md,
-    borderRadius: radius.card,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: colors.glowRing,
+    borderColor: colors.line,
     backgroundColor: colors.surface,
+    boxShadow: '0 10px 28px rgba(30,26,21,0.10)',
   },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   intent: {
     maxWidth: '100%',
     paddingHorizontal: space.md,
-    paddingVertical: space.xs,
-    borderRadius: radius.chip,
+    paddingVertical: 5,
+    borderRadius: 14,
     overflow: 'hidden',
     backgroundColor: colors.ink,
     color: colors.paper,
-    fontFamily: fonts.sansMedium,
-    fontSize: 13,
+    fontFamily: fonts.sansBold,
+    fontSize: 12,
+    lineHeight: 18,
   },
   check: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 28,
     paddingHorizontal: space.md,
-    paddingVertical: space.xs,
-    borderRadius: radius.chip,
-    overflow: 'hidden',
-    fontFamily: fonts.sansMedium,
-    fontSize: 13,
+    borderRadius: 14,
   },
-  passed: { backgroundColor: colors.insertBg, color: colors.insertFg },
-  flagged: { backgroundColor: colors.glowBg, color: colors.accentDeep },
-  where: { fontFamily: fonts.sans, fontSize: 13, color: colors.muted },
+  checkText: { fontFamily: fonts.sansBold, fontSize: 12 },
+  passed: { backgroundColor: colors.insertBg },
+  flagged: { backgroundColor: colors.glowBg },
+  where: { fontFamily: fonts.sans, fontSize: 13, color: colors.muted, marginLeft: 'auto' },
   notes: { gap: space.xs, padding: space.md, borderRadius: radius.control, backgroundColor: colors.glowBg },
   note: { fontFamily: fonts.sans, fontSize: 14, lineHeight: 20, color: colors.ink2 },
-  stale: { fontFamily: fonts.sansMedium, fontSize: 14, color: colors.deleteFg },
-  prose: { fontFamily: fonts.serif, fontSize: 18, lineHeight: 30, color: colors.ink },
+  stale: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.deleteFg,
+    backgroundColor: colors.deleteBg,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radius.control,
+    overflow: 'hidden',
+  },
+  prose: { fontFamily: fonts.serif, fontSize: 18, lineHeight: 29, color: colors.ink },
+  proseCompact: { fontSize: 16, lineHeight: 26 },
   dim: { color: colors.muted },
   unchanged: { fontFamily: fonts.sans, fontSize: 13, color: colors.muted },
   ins: { backgroundColor: colors.insertBg, color: colors.insertFg },
   del: { backgroundColor: colors.deleteBg, color: colors.deleteFg, textDecorationLine: 'line-through' },
-  added: { flexDirection: 'row', gap: space.sm, padding: space.sm, borderRadius: radius.control, backgroundColor: colors.insertBg },
-  plus: { width: 16, fontFamily: fonts.sansBold, fontSize: 16, lineHeight: 30, color: colors.insertFg },
+  added: { flexDirection: 'row', gap: space.sm, marginLeft: -space.xs },
+  addedText: { flex: 1, backgroundColor: colors.insertBg, color: colors.insertFg, borderRadius: 6, paddingHorizontal: space.xs, overflow: 'hidden' },
+  plus: { width: 16, textAlign: 'right', fontFamily: fonts.sansBold, fontSize: 14, lineHeight: 26, color: colors.insertFg },
   show: { alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' },
   showText: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.accent },
-  continuity: { fontFamily: fonts.sans, fontSize: 14, lineHeight: 20, color: colors.ink2 },
+  continuity: {
+    fontFamily: fonts.sans,
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.ink2,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+    paddingTop: space.md,
+  },
   continuityLabel: { fontFamily: fonts.sansBold },
-  buttons: { flexDirection: 'row', gap: space.sm },
+  buttons: { flexDirection: 'row', gap: space.sm, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: space.md },
+  action: { flex: 1, minHeight: minTouch, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
+  toss: { borderWidth: 1.5, borderColor: colors.deleteFg, backgroundColor: colors.surface },
+  keep: { backgroundColor: colors.ink },
+  off: { opacity: 0.4 },
+  actionText: { fontFamily: fonts.sansBold, fontSize: 16 },
 });
