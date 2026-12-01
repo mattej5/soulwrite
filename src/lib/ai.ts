@@ -69,6 +69,7 @@ export async function propose(input: {
   range_ids: string[];
   insert_after?: string | null;
   intent: string;
+  source?: 'anchor' | 'vague';
 }): Promise<Revision> {
   return (await invoke<{ revision: Revision }>('propose', input)).revision;
 }

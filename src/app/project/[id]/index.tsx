@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -7,10 +7,11 @@ import { BiblePanel } from '@/components/bible';
 import { ChatPanel } from '@/components/chat';
 import { Manuscript } from '@/components/manuscript';
 import { propose } from '@/lib/ai';
+import { kindLabel } from '@/components/bible';
 import { Button, Chip, Dialog, ErrorBanner, Field, Icon, IconButton, Toast, icons } from '@/components/ui';
 import { templates } from '@/lib/templates';
 import { breakpoints, colors, fonts, minTouch, radius, space } from '@/lib/theme';
-import type { Revision, Section } from '@/lib/types';
+import type { CardUpdate, RangeSuggestion, Revision, Section } from '@/lib/types';
 import { useWorkspace } from '@/lib/workspace';
 
 export default function Workspace() {
@@ -27,6 +28,9 @@ export default function Workspace() {
   const [toast, setToast] = useState<{ text: string; action?: string; onAction?: () => void } | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [focusRev, setFocusRev] = useState<string | null>(null);
+  const [focusPara, setFocusPara] = useState<string | null>(null);
+  // Set when the agent picked the range (vague feedback); cleared with the selection.
+  const [suggestion, setSuggestion] = useState<{ reason: string; intent: string; key: string } | null>(null);
   const [writing, setWriting] = useState(false);
 
   const clearToast = useCallback(() => setToast(null), []);
@@ -40,23 +44,46 @@ export default function Workspace() {
   }, [current, ws.bySection, selected]);
   const spanHasNonProse = span.some((p) => p.kind !== 'prose');
 
+  const clearSelection = useCallback(() => {
+    setSelected([]);
+    setSuggestion(null);
+  }, []);
+
+  const suggested = useCallback((rs: RangeSuggestion, message: string) => {
+    setSelected(rs.ids);
+    setSuggestion({ reason: rs.reason, intent: message, key: rs.ids.join() + message });
+    setChatOpen(false);
+    setFocusPara(rs.ids[0]);
+  }, []);
+
+  // Escape on web cancels the selection or the glow; the chat message stays.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !selected.length) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') clearSelection();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selected.length, clearSelection]);
+
   const toggle = useCallback((id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id])), []);
 
   const arrived = useCallback(
     (r: Revision) => {
       ws.addRevision(r);
       setSelected([]);
+      setSuggestion(null);
       setChatOpen(false);
       setFocusRev(r.id);
     },
     [ws],
   );
 
-  async function rewrite(rangeIds: string[], insertAfter: string | null, intent: string, replaces?: Revision) {
+  async function rewrite(rangeIds: string[], insertAfter: string | null, intent: string, replaces?: Revision, source: 'anchor' | 'vague' = 'anchor') {
     if (!project || !current || writing) return;
     setWriting(true);
     try {
-      const r = await propose({ project_id: project.id, section_id: current.id, range_ids: rangeIds, insert_after: insertAfter, intent });
+      const r = await propose({ project_id: project.id, section_id: current.id, range_ids: rangeIds, insert_after: insertAfter, intent, source });
       if (replaces) await ws.tossRevision(replaces.id);
       arrived(r);
     } catch (e) {
@@ -80,6 +107,8 @@ export default function Workspace() {
       selected={selected}
       onToggle={toggle}
       focusRevisionId={focusRev}
+      focusParagraphId={focusPara}
+      glow={Boolean(suggestion && selected.length)}
       onDecided={(r, action) =>
         setToast({
           text: action === 'keep' ? 'Proposal kept.' : 'Proposal tossed.',
@@ -136,17 +165,14 @@ export default function Workspace() {
           {manuscript}
           {selected.length ? (
             <IntentBar
+              key={suggestion?.key ?? 'anchor'}
               count={span.length}
               blocked={spanHasNonProse}
               busy={writing}
-              onClear={() => setSelected([])}
-              onRewrite={(intent) =>
-                rewrite(
-                  span.map((p) => p.id),
-                  null,
-                  intent,
-                )
-              }
+              initialIntent={suggestion?.intent ?? ''}
+              reason={suggestion?.reason ?? null}
+              onClear={clearSelection}
+              onRewrite={(intent) => rewrite(span.map((p) => p.id), null, intent, undefined, suggestion ? 'vague' : 'anchor')}
             />
           ) : null}
         </View>
@@ -159,7 +185,7 @@ export default function Workspace() {
             {panel === 'bible' ? (
               <BiblePanel />
             ) : current ? (
-              <ChatPanel projectId={project.id} sectionId={current.id} selectedIds={span.map((p) => p.id)} onRevision={arrived} />
+              <ChatPanel projectId={project.id} sectionId={current.id} selectedIds={span.map((p) => p.id)} onRevision={arrived} onRangeSuggestion={suggested} />
             ) : null}
           </View>
         ) : null}
@@ -190,10 +216,33 @@ export default function Workspace() {
             <Button label="Done" kind="plain" onPress={() => setChatOpen(false)} />
           </View>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-            {current ? <ChatPanel projectId={project.id} sectionId={current.id} autoFocus selectedIds={span.map((p) => p.id)} onRevision={arrived} /> : null}
+            {current ? <ChatPanel projectId={project.id} sectionId={current.id} autoFocus selectedIds={span.map((p) => p.id)} onRevision={arrived} onRangeSuggestion={suggested} /> : null}
           </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
+
+      {ws.cardUpdates.length ? (
+        <View style={[styles.cardToasts, toast && { bottom: 96 }]} pointerEvents="box-none">
+          {ws.cardUpdates.slice(-3).map((u) => (
+            <BibleToast
+              key={u.key}
+              update={u}
+              type={project.type}
+              from={(() => {
+                const id = ws.revisions.find((r) => r.id === u.revisionId)?.result_ids[0];
+                const n = id ? ws.numbers.get(id) : undefined;
+                return n ? `From ¶${n}` : null;
+              })()}
+              onDone={ws.dismissCardUpdate}
+              onOpen={() => {
+                ws.dismissCardUpdate(u.key);
+                if (regular) setPanel('bible');
+                else router.push(`/project/${project.id}/bible`);
+              }}
+            />
+          ))}
+        </View>
+      ) : null}
 
       {toast ? (
         <Toast
@@ -220,7 +269,7 @@ export default function Workspace() {
         unit={t.sectionLabel}
         onPick={(id) => {
           setSectionId(id);
-          setSelected([]);
+          clearSelection();
           setPicker(false);
         }}
       />
@@ -228,13 +277,47 @@ export default function Workspace() {
   );
 }
 
-type IntentBarProps = { count: number; blocked: boolean; busy: boolean; onClear: () => void; onRewrite: (intent: string) => void };
+const CARD_TOAST_MS = 6000;
 
-function IntentBar({ count, blocked, busy, onClear, onRewrite }: IntentBarProps) {
-  const [intent, setIntent] = useState('');
+function BibleToast({ update: u, type, from, onDone, onOpen }: { update: CardUpdate; type: string; from: string | null; onDone: (key: string) => void; onOpen: () => void }) {
+  useEffect(() => {
+    const t = setTimeout(() => onDone(u.key), CARD_TOAST_MS);
+    return () => clearTimeout(t);
+  }, [u.key, onDone]);
+  const head = u.action === 'paid_off' ? `Thread paid off: ${u.card.subject ?? ''}` : 'Bible updated';
+  const sub = `${kindLabel(u.card.kind, type)}${u.card.subject ? ` · ${u.card.subject}` : ''}${u.action === 'update' ? ' (changed)' : ''}`;
+  return (
+    <Pressable accessibilityRole="button" accessibilityLiveRegion="polite" onPress={onOpen} style={styles.cardToast}>
+      <Text style={styles.cardToastHead}>{head}</Text>
+      {u.action !== 'paid_off' ? <Text style={styles.cardToastSub}>{sub}</Text> : null}
+      <Text style={styles.cardToastBody} numberOfLines={2}>
+        {u.card.body}
+      </Text>
+      {from ? <Text style={styles.cardToastFrom}>{from}</Text> : null}
+    </Pressable>
+  );
+}
+
+type IntentBarProps = {
+  count: number;
+  blocked: boolean;
+  busy: boolean;
+  initialIntent: string;
+  reason: string | null;
+  onClear: () => void;
+  onRewrite: (intent: string) => void;
+};
+
+function IntentBar({ count, blocked, busy, initialIntent, reason, onClear, onRewrite }: IntentBarProps) {
+  const [intent, setIntent] = useState(initialIntent);
   const ready = intent.trim().length > 0 && !blocked && !busy;
   return (
     <View style={styles.intentBar}>
+      {reason ? (
+        <Text style={styles.picked} numberOfLines={2}>
+          <Text style={{ fontFamily: fonts.sansBold }}>Agent picked these</Text> · {reason}
+        </Text>
+      ) : null}
       {blocked ? <Text style={styles.warn}>Only prose can be rewritten. Leave scene breaks and notes out of the selection.</Text> : null}
       <Text style={styles.intentLabel} nativeID="intent-label">
         {count === 1 ? 'What should change in this paragraph?' : `What should change in these ${count} paragraphs?`}
@@ -412,6 +495,34 @@ function Skeleton() {
 }
 
 const styles = StyleSheet.create({
+  cardToasts: { position: 'absolute', left: space.lg, right: space.lg, bottom: 24, gap: space.sm, alignItems: 'center' },
+  cardToast: {
+    width: '100%',
+    maxWidth: 480,
+    gap: 2,
+    padding: space.md,
+    paddingHorizontal: space.lg,
+    borderRadius: radius.control,
+    borderWidth: 1,
+    borderColor: colors.glowRing,
+    backgroundColor: colors.surface,
+    boxShadow: '0 8px 24px rgba(30,26,21,0.16)',
+  },
+  cardToastHead: { fontFamily: fonts.sansBold, fontSize: 13, color: colors.accentDeep },
+  cardToastSub: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.ink2 },
+  cardToastBody: { fontFamily: fonts.sans, fontSize: 14, lineHeight: 20, color: colors.ink },
+  cardToastFrom: { fontFamily: fonts.sans, fontSize: 12, color: colors.muted },
+  picked: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
+    borderRadius: radius.chip,
+    overflow: 'hidden',
+    backgroundColor: colors.glowBg,
+    fontFamily: fonts.sans,
+    fontSize: 13,
+    color: colors.accentDeep,
+  },
   safe: { flex: 1, backgroundColor: colors.paper },
   bar: {
     flexDirection: 'row',

@@ -117,7 +117,11 @@ type WorkspaceState = {
   // Bible changes made by extract-bible after a keep, newest last. The UI shows a toast per entry.
   cardUpdates: CardUpdate[];
   dismissCardUpdate: (key: string) => void;
+  // Cards changed by the last keeps; the bible shows them first with a ring for 60 seconds.
+  freshCards: Set<string>;
 };
+
+const FRESH_MS = 60_000;
 
 const KEEP_REFUSED: Record<string, string> = {
   stale: 'The text changed after this proposal was made. Toss it, or ask again.',
@@ -140,6 +144,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
   const [cards, setCards] = useState<BibleCard[]>([]);
   const [revisions, setRevisions] = useState<Revision[]>([]);
   const [cardUpdates, setCardUpdates] = useState<CardUpdate[]>([]);
+  const [freshCards, setFreshCards] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -350,6 +355,9 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
         if (!changed.length) return;
         setCards((cs) => [...cs.filter((c) => !changed.some((x) => x.id === c.id)), ...changed]);
         const at = Date.now();
+        const ids = applied.map((a) => a.card.id);
+        setFreshCards((f) => new Set([...f, ...ids]));
+        setTimeout(() => setFreshCards((f) => new Set([...f].filter((id) => !ids.includes(id)))), FRESH_MS);
         setCardUpdates((us) => [
           ...us,
           ...applied.map((a, i) => ({ key: `${revisionId}-${i}`, action: a.action, card: a.card, revisionId, at })),
@@ -419,6 +427,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
     undoRevision: (id) => decide('undo_revision', id),
     cardUpdates,
     dismissCardUpdate: (key) => setCardUpdates((us) => us.filter((u) => u.key !== key)),
+    freshCards,
   };
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

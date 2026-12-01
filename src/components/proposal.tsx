@@ -1,6 +1,9 @@
 import { diffWords } from 'diff';
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type TextStyle } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, { interpolate, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { Icon, icons } from '@/components/ui';
 import { breakpoints, colors, fonts, minTouch, radius, space } from '@/lib/theme';
@@ -24,6 +27,7 @@ export function ProposalCard({ revision: r, stale, label, busy, onKeep, onToss, 
   const prose = compact ? [styles.prose, styles.proseCompact] : styles.prose;
 
   return (
+    <Swipe enabled={compact && !stale && !busy} onKeep={onKeep} onToss={onToss}>
     <View style={styles.card} accessibilityLabel={`Proposal for ${label}`}>
       <View style={styles.chips}>
         {r.intent ? (
@@ -106,6 +110,74 @@ export function ProposalCard({ revision: r, stale, label, busy, onKeep, onToss, 
         </Pressable>
       </View>
     </View>
+    </Swipe>
+  );
+}
+
+const COMMIT = 0.35;
+
+// Compact only: drag right to keep, left to toss. Short of 35% of the width it springs back.
+function Swipe({ enabled, onKeep, onToss, children }: { enabled: boolean; onKeep: () => void; onToss: () => void; children: ReactNode }) {
+  const x = useSharedValue(0);
+  const width = useSharedValue(1);
+  const reduced = useReducedMotion();
+  const reset = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (reset.current) clearTimeout(reset.current);
+  }, []);
+
+  const commit = (dir: number) => {
+    if (dir > 0) onKeep();
+    else onToss();
+    // If the decision is refused (stale text), the card is still here: bring it back.
+    reset.current = setTimeout(() => {
+      x.set(withSpring(0));
+    }, 1500);
+  };
+
+  const pan = usePanGesture({
+    enabled,
+    activeOffsetX: [-12, 12],
+    failOffsetY: [-14, 14],
+    onUpdate: (e) => {
+      'worklet';
+      x.value = e.translationX;
+    },
+    onDeactivate: (e) => {
+      'worklet';
+      const past = Math.abs(e.translationX) > width.value * COMMIT;
+      if (!past) {
+        x.value = withSpring(0, { damping: 14 });
+        return;
+      }
+      const dir = e.translationX > 0 ? 1 : -1;
+      x.value = withTiming(dir * width.value * 1.1, { duration: 180 }, () => {
+        scheduleOnRN(commit, dir);
+      });
+    },
+  });
+
+  const card = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: x.value },
+      { rotate: reduced ? '0deg' : `${interpolate(x.value, [-width.value, width.value], [-4, 4], 'clamp')}deg` },
+    ],
+  }));
+  const keepTint = useAnimatedStyle(() => ({ opacity: interpolate(x.value, [0, width.value * COMMIT], [0, 1], 'clamp') }));
+  const tossTint = useAnimatedStyle(() => ({ opacity: interpolate(x.value, [-width.value * COMMIT, 0], [1, 0], 'clamp') }));
+
+  return (
+    <View onLayout={(e) => width.set(e.nativeEvent.layout.width)}>
+      <Animated.View pointerEvents="none" style={[styles.tint, { backgroundColor: colors.insertBg, alignItems: 'flex-start' }, keepTint]}>
+        <Text style={[styles.tintText, { color: colors.insertFg }]}>Keep</Text>
+      </Animated.View>
+      <Animated.View pointerEvents="none" style={[styles.tint, { backgroundColor: colors.deleteBg, alignItems: 'flex-end' }, tossTint]}>
+        <Text style={[styles.tintText, { color: colors.deleteFg }]}>Toss</Text>
+      </Animated.View>
+      <GestureDetector gesture={pan}>
+        <Animated.View style={card}>{children}</Animated.View>
+      </GestureDetector>
+    </View>
   );
 }
 
@@ -169,6 +241,17 @@ function Removed({ body, prose }: { body: string; prose: ProseStyle }) {
 }
 
 const styles = StyleSheet.create({
+  tint: {
+    position: 'absolute',
+    top: space.md,
+    bottom: space.md,
+    left: 40,
+    right: 0,
+    justifyContent: 'center',
+    paddingHorizontal: space.xl,
+    borderRadius: 18,
+  },
+  tintText: { fontFamily: fonts.sansBold, fontSize: 16 },
   card: {
     marginLeft: 40,
     marginVertical: space.md,

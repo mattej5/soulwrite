@@ -15,6 +15,9 @@ type Props = {
   selected: string[];
   onToggle: (id: string) => void;
   focusRevisionId: string | null;
+  focusParagraphId: string | null;
+  // The agent picked the range: taps adjust it, and the neighbours offer "+ Tap to add".
+  glow: boolean;
   onDecided: (r: Revision, action: 'keep' | 'toss') => void;
   onRedo: (r: Revision) => void;
 };
@@ -57,7 +60,7 @@ function layout(paragraphs: Paragraph[], revisions: Revision[]): Item[] {
 
 const DOUBLE_TAP_MS = 300;
 
-export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onToggle, focusRevisionId, onDecided, onRedo }: Props) {
+export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onToggle, focusRevisionId, focusParagraphId, glow, onDecided, onRedo }: Props) {
   const { bySection, numbers, saveParagraph, insertParagraphs, deleteParagraph, revisions, keepRevision, tossRevision } = useWorkspace();
   const paragraphs = useMemo(() => bySection.get(sectionId) ?? [], [bySection, sectionId]);
   const [editing, setEditing] = useState<string | null>(null);
@@ -71,6 +74,10 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
   const items = useMemo(() => layout(paragraphs, open), [paragraphs, open]);
   const byId = useMemo(() => new Map(paragraphs.map((p) => [p.id, p])), [paragraphs]);
   const chosen = new Set(selected);
+  const picked = paragraphs.map((p, i) => (chosen.has(p.id) ? i : -1)).filter((i) => i >= 0);
+  const lo = picked.length ? Math.min(...picked) : -1;
+  const hi = picked.length ? Math.max(...picked) : -1;
+  const position = new Map(paragraphs.map((p, i) => [p.id, i]));
 
   function tap(p: Paragraph, now: number) {
     if (p.kind === 'image') return;
@@ -105,6 +112,12 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
     const index = items.findIndex((it) => it.type === 'rev' && it.r.id === focusRevisionId);
     if (index >= 0) list.current?.scrollToIndex({ index, viewPosition: 0.2, animated: true });
   }, [focusRevisionId, items]);
+
+  useEffect(() => {
+    if (!focusParagraphId) return;
+    const index = items.findIndex((it) => it.type === 'p' && it.p.id === focusParagraphId);
+    if (index >= 0) list.current?.scrollToIndex({ index, viewPosition: 0.3, animated: true });
+  }, [focusParagraphId, items]);
 
   // Web keyboard: with one live proposal on screen, → keeps and ← tosses.
   const live = open.filter((r) => !isStale(r, byId));
@@ -185,9 +198,11 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
         }
         const item = it.p;
         const n = numbers.get(item.id);
-        const on = chosen.has(item.id);
+        const at = position.get(item.id) ?? -1;
+        const on = item.kind === 'prose' && at >= lo && at <= hi && lo >= 0;
+        const near = glow && item.kind === 'prose' && (at === lo - 1 || at === hi + 1);
         return (
-          <View style={[styles.row, on && styles.selected]}>
+          <View style={[styles.row, on && styles.selected, near && styles.near]}>
             {item.kind === 'prose' ? (
               <Pressable
                 accessibilityRole="checkbox"
@@ -218,7 +233,11 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
                 }}
               />
             ) : (
-              <Pressable style={styles.body} onPress={(e) => tap(item, e.timeStamp)} accessibilityHint={clickToEdit ? 'Click to edit' : 'Double-tap to edit'}>
+              <Pressable
+                style={styles.body}
+                onPress={(e) => (glow && item.kind === 'prose' ? onToggle(item.id) : tap(item, e.timeStamp))}
+                accessibilityHint={glow ? (on ? 'Tap to remove from the range' : 'Tap to add to the range') : clickToEdit ? 'Click to edit' : 'Double-tap to edit'}>
+                {near ? <Text style={styles.nearHint}>+ Tap to add</Text> : null}
                 <ParagraphText p={item} compact={compact} />
               </Pressable>
             )}
@@ -277,6 +296,8 @@ function Editor({ paragraph, compact, onSplit, onEmptyBackspace, onDone }: Edito
 }
 
 const styles = StyleSheet.create({
+  near: { borderWidth: 1, borderStyle: 'dashed', borderColor: colors.glowRing, borderRadius: radius.control },
+  nearHint: { fontFamily: fonts.sansMedium, fontSize: 12, color: colors.accent, marginBottom: 2 },
   list: { paddingTop: space.xxl, paddingRight: space.xxxl, paddingLeft: space.sm, paddingBottom: 160 },
   listCompact: { paddingTop: space.xl, paddingRight: space.lg, paddingLeft: space.xs },
   row: { flexDirection: 'row', alignItems: 'flex-start', borderRadius: radius.control, marginBottom: space.xs },

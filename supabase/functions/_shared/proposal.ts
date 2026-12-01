@@ -86,7 +86,7 @@ export async function saveRevision(
   r: {
     projectId: string;
     sectionId: string;
-    source: 'chat' | 'anchor';
+    source: 'chat' | 'anchor' | 'vague';
     intent: string;
     range: Para[];
     insertAfter: string | null;

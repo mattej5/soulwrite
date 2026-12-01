@@ -3,7 +3,7 @@ import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, Text, Tex
 
 import { Icon, icons } from '@/components/ui';
 import { loadChat, sendChat, type ChatMessage } from '@/lib/ai';
-import type { Revision } from '@/lib/types';
+import type { RangeSuggestion, Revision } from '@/lib/types';
 import { colors, fonts, minTouch, radius, space } from '@/lib/theme';
 
 type Props = {
@@ -12,9 +12,10 @@ type Props = {
   autoFocus?: boolean;
   selectedIds: string[];
   onRevision: (r: Revision) => void;
+  onRangeSuggestion: (s: RangeSuggestion, message: string) => void;
 };
 
-export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevision }: Props) {
+export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevision, onRangeSuggestion }: Props) {
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState<string | null>(null);
@@ -38,7 +39,7 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
     setDraft('');
     setError(null);
     try {
-      const { messages: added, revision } = await sendChat({
+      const { messages: added, revision, range_suggestion } = await sendChat({
         project_id: projectId,
         section_id: sectionId,
         message,
@@ -46,6 +47,7 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
       });
       setMessages((m) => [...(m ?? []), ...added]);
       if (revision) onRevision(revision);
+      else if (range_suggestion) onRangeSuggestion(range_suggestion, message);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not send.');
       setDraft(message);
@@ -88,6 +90,11 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
                 <View style={styles.metaRow}>
                   <View style={styles.metaDot} />
                   <Text style={[styles.meta, { marginTop: 0 }]}>Proposal in the manuscript</Text>
+                </View>
+              ) : item.meta.range_suggestion ? (
+                <View style={styles.metaRow}>
+                  <View style={styles.metaDot} />
+                  <Text style={[styles.meta, { marginTop: 0 }]}>Paragraphs marked in the manuscript</Text>
                 </View>
               ) : null}
               {Array.isArray(item.meta.selected_ids) && item.meta.selected_ids.length ? (

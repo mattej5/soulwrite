@@ -49,7 +49,7 @@ type Draft = {
 };
 
 export function BiblePanel() {
-  const { project, cards, addCard, updateCard, deleteCard } = useWorkspace();
+  const { project, cards, addCard, updateCard, deleteCard, freshCards } = useWorkspace();
   const [tab, setTab] = useState<Tab>('all');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -63,7 +63,12 @@ export function BiblePanel() {
   const pending = cards.filter((c) => c.status === 'pending' && inTab(c));
   const active = cards
     .filter((c) => c.status === 'active' && inTab(c))
-    .sort((a, b) => threadRank(a) - threadRank(b) || Date.parse(b.updated_at) - Date.parse(a.updated_at));
+    .sort(
+      (a, b) =>
+        Number(freshCards.has(b.id)) - Number(freshCards.has(a.id)) ||
+        threadRank(a) - threadRank(b) ||
+        Date.parse(b.updated_at) - Date.parse(a.updated_at),
+    );
 
   const startNew = () => {
     const kind = tab === 'all' ? t.cardKinds[0] : TAB_KINDS[tab].find((k) => t.cardKinds.includes(k))!;
@@ -128,7 +133,13 @@ export function BiblePanel() {
             accessibilityRole="button"
             accessibilityHint="Edit card"
             onPress={() => edit(c)}
-            style={({ pressed }) => [styles.card, c.kind === 'thread' && c.thread_state === 'paid_off' && styles.paidOff, pressed && styles.cardPressed]}>
+            style={({ pressed }) => [
+              styles.card,
+              c.kind === 'thread' && c.thread_state === 'paid_off' && styles.paidOff,
+              freshCards.has(c.id) && styles.fresh,
+              pressed && styles.cardPressed,
+            ]}>
+            {freshCards.has(c.id) ? <Text style={styles.freshLabel}>Updated just now</Text> : null}
             <CardBody card={c} type={project.type} />
           </Pressable>
         ))}
@@ -241,6 +252,8 @@ function CardBody({ card, type }: { card: BibleCard; type: string }) {
 }
 
 const styles = StyleSheet.create({
+  fresh: { borderColor: colors.glowRing, borderWidth: 2, backgroundColor: colors.glowBg },
+  freshLabel: { fontFamily: fonts.sansBold, fontSize: 12, color: colors.accentDeep, marginBottom: 2 },
   wrap: { flex: 1 },
   tabs: {
     alignItems: 'center',

@@ -13,6 +13,7 @@ const Input = z
     range_ids: z.array(z.string().uuid()).max(MAX_RANGE),
     insert_after: z.string().uuid().nullish(),
     intent: z.string().trim().min(1).max(1000),
+    source: z.enum(['anchor', 'vague']).default('anchor'),
   })
   .refine((v) => v.range_ids.length > 0 || v.insert_after, 'range_ids or insert_after is required');
 
@@ -28,7 +29,7 @@ export default {
   fetch: withSupabase({ auth: 'user' }, async (req, ctx) => {
     const parsed = Input.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return Response.json({ error: 'bad_input' }, { status: 400 });
-    const { project_id, section_id, range_ids, insert_after, intent } = parsed.data;
+    const { project_id, section_id, range_ids, insert_after, intent, source } = parsed.data;
     const db = ctx.supabase;
 
     try {
@@ -68,7 +69,7 @@ Return JSON: {"proposed": [{"body": string}], "continuity_note": string}.`,
       const revision = await saveRevision(db, {
         projectId: project_id,
         sectionId: section_id,
-        source: 'anchor',
+        source,
         intent,
         range,
         insertAfter: insert_after ?? null,
