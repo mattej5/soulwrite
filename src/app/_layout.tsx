@@ -4,6 +4,7 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { View } from 'react-native';
 
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { colors } from '@/lib/theme';
@@ -25,7 +26,7 @@ function RootStack() {
     if (ready) SplashScreen.hideAsync();
   }, [ready]);
 
-  if (!ready) return null;
+  if (!ready) return <View style={{ flex: 1, backgroundColor: colors.paper }} />;
 
   const signedIn = preview || Boolean(session);
 

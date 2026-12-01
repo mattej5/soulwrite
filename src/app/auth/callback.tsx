@@ -1,8 +1,9 @@
 import { Redirect } from 'expo-router';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { StateView } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
-import { colors, fonts, space } from '@/lib/theme';
+import { colors } from '@/lib/theme';
 
 // The AuthProvider turns the link's tokens into a session; this screen waits for the outcome.
 export default function AuthCallback() {
@@ -12,14 +13,8 @@ export default function AuthCallback() {
   if (linkError) return <Redirect href="/sign-in" />;
 
   return (
-    <View style={styles.center}>
-      <ActivityIndicator color={colors.ink} />
-      <Text style={styles.text}>Signing in…</Text>
-    </View>
+    <SafeAreaView style={{ flex: 1, backgroundColor: colors.paper }}>
+      <StateView loading body="Signing in…" />
+    </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md, backgroundColor: colors.paper },
-  text: { fontFamily: fonts.sans, fontSize: 15, color: colors.muted },
-});

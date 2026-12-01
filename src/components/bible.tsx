@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
-import { Button, Chip, Dialog, Field } from '@/components/ui';
+import { Button, Chip, Dialog, Field, Icon, icons } from '@/components/ui';
 import { templates, type CardKind } from '@/lib/templates';
-import { colors, fonts, radius, space } from '@/lib/theme';
+import { colors, fonts, minTouch, space } from '@/lib/theme';
 import type { BibleCard } from '@/lib/types';
 import { useWorkspace } from '@/lib/workspace';
 
@@ -14,7 +14,13 @@ const TAB_KINDS: Record<Exclude<Tab, 'all'>, CardKind[]> = {
   style: ['style_rule', 'negative_constraint'],
   threads: ['thread'],
 };
-const TAB_LABELS: Record<Tab, string> = { all: 'All', characters: 'Characters', canon: 'Canon', style: 'Style', threads: 'Threads' };
+const TAB_LABELS: Record<Tab, string> = {
+  all: 'All',
+  characters: 'Characters',
+  canon: 'Canon',
+  style: 'Style',
+  threads: 'Threads',
+};
 
 const KIND_LABELS: Record<CardKind, string> = {
   premise: 'Premise',
@@ -33,7 +39,14 @@ export function kindLabel(kind: CardKind, type?: string) {
   return KIND_LABELS[kind];
 }
 
-type Draft = { id?: string; kind: CardKind; subject: string; body: string; author_owned: boolean; thread_state: 'open' | 'paid_off' | null };
+type Draft = {
+  id?: string;
+  kind: CardKind;
+  subject: string;
+  body: string;
+  author_owned: boolean;
+  thread_state: 'open' | 'paid_off' | null;
+};
 
 export function BiblePanel() {
   const { project, cards, addCard, updateCard, deleteCard } = useWorkspace();
@@ -54,10 +67,23 @@ export function BiblePanel() {
 
   const startNew = () => {
     const kind = tab === 'all' ? t.cardKinds[0] : TAB_KINDS[tab].find((k) => t.cardKinds.includes(k))!;
-    setDraft({ kind, subject: '', body: '', author_owned: OWNED_BY_DEFAULT.includes(kind), thread_state: kind === 'thread' ? 'open' : null });
+    setDraft({
+      kind,
+      subject: '',
+      body: '',
+      author_owned: OWNED_BY_DEFAULT.includes(kind),
+      thread_state: kind === 'thread' ? 'open' : null,
+    });
   };
   const edit = (c: BibleCard) =>
-    setDraft({ id: c.id, kind: c.kind, subject: c.subject ?? '', body: c.body, author_owned: c.author_owned, thread_state: c.thread_state });
+    setDraft({
+      id: c.id,
+      kind: c.kind,
+      subject: c.subject ?? '',
+      body: c.body,
+      author_owned: c.author_owned,
+      thread_state: c.thread_state,
+    });
   const close = () => {
     setDraft(null);
     setConfirmDelete(false);
@@ -88,6 +114,7 @@ export function BiblePanel() {
       <ScrollView contentContainerStyle={styles.list}>
         {pending.map((c) => (
           <View key={c.id} style={[styles.card, styles.pending]}>
+            <Text style={styles.pendingLabel}>Suggested · needs your OK</Text>
             <CardBody card={c} type={project.type} />
             <View style={styles.row}>
               <Button label="Add" kind="primary" onPress={() => updateCard(c.id, { status: 'active' })} />
@@ -96,12 +123,25 @@ export function BiblePanel() {
           </View>
         ))}
         {active.map((c) => (
-          <Pressable key={c.id} accessibilityRole="button" accessibilityHint="Edit card" onPress={() => edit(c)} style={styles.card}>
+          <Pressable
+            key={c.id}
+            accessibilityRole="button"
+            accessibilityHint="Edit card"
+            onPress={() => edit(c)}
+            style={({ pressed }) => [styles.card, c.kind === 'thread' && c.thread_state === 'paid_off' && styles.paidOff, pressed && styles.cardPressed]}>
             <CardBody card={c} type={project.type} />
           </Pressable>
         ))}
-        {!pending.length && !active.length ? <Text style={styles.empty}>No cards here yet.</Text> : null}
-        <Button label="+ Add card" onPress={startNew} />
+        {!pending.length && !active.length ? (
+          <View style={styles.emptyBox}>
+            <Text style={styles.emptyTitle}>No cards here yet.</Text>
+            <Text style={styles.empty}>The AI checks drafts against these cards.</Text>
+          </View>
+        ) : null}
+        <Pressable accessibilityRole="button" onPress={startNew} style={({ pressed }) => [styles.addCard, pressed && styles.cardPressed]}>
+          <Icon name={icons.add} size={18} color={colors.ink2} />
+          <Text style={styles.addCardText}>Add card</Text>
+        </Pressable>
       </ScrollView>
 
       <Dialog visible={Boolean(draft)} title={draft?.id ? 'Edit card' : 'New card'} onClose={close}>
@@ -115,7 +155,12 @@ export function BiblePanel() {
                     label={kindLabel(k, project.type)}
                     selected={draft.kind === k}
                     onPress={() =>
-                      setDraft({ ...draft, kind: k, author_owned: OWNED_BY_DEFAULT.includes(k), thread_state: k === 'thread' ? 'open' : null })
+                      setDraft({
+                        ...draft,
+                        kind: k,
+                        author_owned: OWNED_BY_DEFAULT.includes(k),
+                        thread_state: k === 'thread' ? 'open' : null,
+                      })
                     }
                   />
                 ))}
@@ -124,11 +169,17 @@ export function BiblePanel() {
             <Field label="Subject" value={draft.subject} onChangeText={(subject) => setDraft({ ...draft, subject })} placeholder="Optional" />
             <Field label="Card" value={draft.body} onChangeText={(body) => setDraft({ ...draft, body })} multiline />
             <View style={styles.toggle}>
-              <Text style={styles.toggleText}>Your angle (the AI can only suggest changes)</Text>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={styles.toggleTitle}>Your angle</Text>
+                <Text style={styles.toggleText}>The AI can only suggest changes to this card.</Text>
+              </View>
               <Switch
                 value={draft.author_owned}
                 onValueChange={(author_owned) => setDraft({ ...draft, author_owned })}
                 accessibilityLabel="Your angle"
+                trackColor={{ false: colors.lineStrong, true: colors.ink }}
+                thumbColor={colors.surface}
+                {...({ activeThumbColor: colors.surface } as object)}
               />
             </View>
             {draft.kind === 'thread' ? (
@@ -138,7 +189,13 @@ export function BiblePanel() {
               </View>
             ) : null}
             <Button label="Save" kind="primary" disabled={!draft.body.trim()} onPress={save} />
-            {draft.id ? <Button label="Delete card" kind="plain" onPress={() => setConfirmDelete(true)} /> : null}
+            {draft.id ? (
+              <Pressable accessibilityRole="button" onPress={() => setConfirmDelete(true)} style={styles.deleteLink}>
+                <Text style={styles.deleteLinkText}>Delete card</Text>
+              </Pressable>
+            ) : (
+              <Button label="Cancel" kind="plain" onPress={close} />
+            )}
           </>
         ) : draft ? (
           <>
@@ -166,9 +223,14 @@ function CardBody({ card, type }: { card: BibleCard; type: string }) {
   return (
     <View style={{ gap: space.xs }}>
       <View style={styles.meta}>
-        <Text style={styles.kind}>{kindLabel(card.kind, type)}</Text>
+        <Text style={[styles.kind, { flexShrink: 1 }]}>{kindLabel(card.kind, type)}</Text>
         {card.kind === 'thread' ? <Text style={styles.kind}>· {card.thread_state === 'paid_off' ? 'Paid off' : 'Open'}</Text> : null}
-        {card.author_owned ? <Text style={styles.owned}>🔒 Your angle</Text> : null}
+        {card.author_owned ? (
+          <View style={styles.owned}>
+            <Icon name={icons.lock} size={12} color={colors.ink2} />
+            <Text style={styles.ownedText}>Your angle</Text>
+          </View>
+        ) : null}
       </View>
       {card.subject ? <Text style={styles.subject}>{card.subject}</Text> : null}
       <Text style={styles.body} numberOfLines={card.kind === 'thread' && card.thread_state === 'paid_off' ? 2 : undefined}>
@@ -180,18 +242,123 @@ function CardBody({ card, type }: { card: BibleCard; type: string }) {
 
 const styles = StyleSheet.create({
   wrap: { flex: 1 },
-  tabs: { alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
-  list: { gap: space.md, padding: space.lg, paddingTop: 0, paddingBottom: space.huge },
-  card: { backgroundColor: colors.surface, borderRadius: radius.card, borderWidth: 1, borderColor: colors.line, padding: space.lg, gap: space.md },
-  pending: { borderStyle: 'dashed', borderColor: colors.glowRing },
+  tabs: {
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: space.lg,
+    paddingTop: space.sm,
+    paddingBottom: space.md,
+  },
+  list: {
+    gap: space.md,
+    padding: space.lg,
+    paddingTop: 0,
+    paddingBottom: space.huge,
+  },
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: 14,
+    gap: space.md,
+  },
+  cardPressed: {
+    borderColor: colors.lineStrong,
+    backgroundColor: colors.paper,
+  },
+  pending: {
+    borderStyle: 'dashed',
+    borderWidth: 1.5,
+    borderColor: colors.glowRing,
+  },
+  pendingLabel: {
+    fontFamily: fonts.sansBold,
+    fontSize: 12,
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    color: colors.accentDeep,
+    marginBottom: -space.xs,
+  },
+  paidOff: { opacity: 0.7 },
   row: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
   kinds: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
-  meta: { flexDirection: 'row', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' },
-  kind: { fontFamily: fonts.sansMedium, fontSize: 12, color: colors.accent, textTransform: 'uppercase', letterSpacing: 0.6 },
-  owned: { fontFamily: fonts.sansMedium, fontSize: 12, color: colors.muted },
+  meta: {
+    flexDirection: 'row',
+    gap: space.sm,
+    alignItems: 'center',
+    flexWrap: 'wrap',
+  },
+  kind: {
+    fontFamily: fonts.sansBold,
+    fontSize: 12,
+    color: colors.accent,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  owned: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    marginLeft: 'auto',
+  },
+  ownedText: { fontFamily: fonts.sansBold, fontSize: 12, color: colors.ink2 },
   subject: { fontFamily: fonts.serifBold, fontSize: 17, color: colors.ink },
-  body: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 22, color: colors.ink2 },
-  empty: { fontFamily: fonts.sans, fontSize: 15, color: colors.muted },
-  toggle: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  toggleText: { flex: 1, fontFamily: fonts.sans, fontSize: 14, color: colors.ink2 },
+  body: {
+    fontFamily: fonts.sans,
+    fontSize: 15,
+    lineHeight: 22,
+    color: colors.ink2,
+  },
+  emptyBox: { gap: space.xs, paddingVertical: space.lg },
+  emptyTitle: { fontFamily: fonts.serifBold, fontSize: 19, color: colors.ink },
+  empty: {
+    fontFamily: fonts.sans,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.muted,
+  },
+  addCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: minTouch,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.lineStrong,
+  },
+  addCardText: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 15,
+    color: colors.ink2,
+  },
+  toggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingVertical: space.xs,
+  },
+  toggleTitle: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 15,
+    color: colors.ink,
+  },
+  toggleText: {
+    fontFamily: fonts.sans,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.muted,
+  },
+  deleteLink: {
+    minHeight: minTouch,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteLinkText: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 15,
+    color: colors.deleteFg,
+  },
 });

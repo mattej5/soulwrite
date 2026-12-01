@@ -1,7 +1,63 @@
+import type { AndroidSymbol, SFSymbol } from 'expo-symbols';
+import { SymbolView } from 'expo-symbols';
 import { useEffect, type ReactNode } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
 
 import { colors, fonts, minTouch, motion, radius, space } from '@/lib/theme';
+
+export type IconName = {
+  ios: SFSymbol;
+  android: AndroidSymbol;
+  web: AndroidSymbol;
+};
+
+export const icons = {
+  back: { ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' },
+  close: { ios: 'xmark', android: 'close', web: 'close' },
+  add: { ios: 'plus', android: 'add', web: 'add' },
+  more: { ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' },
+  lock: { ios: 'lock.fill', android: 'lock', web: 'lock' },
+  projects: { ios: 'doc.text', android: 'description', web: 'description' },
+  voice: { ios: 'mic', android: 'mic', web: 'mic' },
+  account: {
+    ios: 'person.crop.circle',
+    android: 'account_circle',
+    web: 'account_circle',
+  },
+  mail: { ios: 'envelope', android: 'mail', web: 'mail' },
+} satisfies Record<string, IconName>;
+
+export function Icon({ name, size = 22, color = colors.ink }: { name: IconName; size?: number; color?: string }) {
+  return <SymbolView name={name} size={size} tintColor={color} weight="medium" accessible={false} />;
+}
+
+export function IconButton({ icon, label, onPress, color = colors.ink }: { icon: IconName; label: string; onPress: () => void; color?: string }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      hitSlop={4}
+      style={({ pressed }) => [styles.iconButton, pressed && styles.iconPressed]}>
+      <Icon name={icon} color={color} />
+    </Pressable>
+  );
+}
+
+export function StateView({ title, body, loading, children }: { title?: string; body?: string; loading?: boolean; children?: ReactNode }) {
+  return (
+    <View style={styles.state} accessibilityLiveRegion="polite">
+      {loading ? <ActivityIndicator color={colors.ink} /> : null}
+      {title ? (
+        <Text style={styles.stateTitle} accessibilityRole="header">
+          {title}
+        </Text>
+      ) : null}
+      {body ? <Text style={styles.stateBody}>{body}</Text> : null}
+      {children ? <View style={styles.stateActions}>{children}</View> : null}
+    </View>
+  );
+}
 
 type ButtonProps = {
   label: string;
@@ -19,7 +75,7 @@ export function Button({ label, onPress, kind = 'secondary', disabled, style }: 
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [styles.button, styles[kind], disabled && styles.disabled, pressed && styles.pressed, style]}>
-      <Text style={[styles.buttonText, kind === 'primary' && styles.primaryText, kind === 'danger' && styles.dangerText]}>
+      <Text style={[styles.buttonText, kind === 'primary' && styles.primaryText, kind === 'danger' && styles.dangerText, kind === 'plain' && styles.plainText]}>
         {label}
       </Text>
     </Pressable>
@@ -42,23 +98,23 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
   return (
     <View style={{ gap: space.sm }}>
       <Text style={styles.label}>{label}</Text>
-      <TextInput
-        aria-label={label}
-        placeholderTextColor={colors.muted}
-        {...props}
-        style={[styles.input, props.multiline && styles.multiline, props.style]}
-      />
+      <TextInput aria-label={label} placeholderTextColor={colors.muted} {...props} style={[styles.input, props.multiline && styles.multiline, props.style]} />
     </View>
   );
 }
 
-type DialogProps = { visible: boolean; title: string; onClose: () => void; children: ReactNode };
+type DialogProps = {
+  visible: boolean;
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+};
 
 export function Dialog({ visible, title, onClose, children }: DialogProps) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close">
-        <Pressable style={styles.dialog} onPress={() => {}}>
+        <Pressable style={styles.dialog} onPress={() => {}} accessibilityViewIsModal>
           <Text style={styles.dialogTitle} accessibilityRole="header">
             {title}
           </Text>
@@ -98,34 +154,40 @@ export function ErrorBanner({ text, onClose }: { text: string; onClose: () => vo
 export const styles = StyleSheet.create({
   button: {
     minHeight: minTouch,
-    paddingHorizontal: space.lg,
+    paddingHorizontal: space.xl,
     borderRadius: radius.control,
     alignItems: 'center',
     justifyContent: 'center',
   },
   primary: { backgroundColor: colors.ink },
-  secondary: { borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: colors.surface },
+  secondary: {
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    backgroundColor: colors.surface,
+  },
   danger: { backgroundColor: colors.deleteFg },
-  plain: {},
-  disabled: { opacity: 0.45 },
-  pressed: { opacity: 0.8 },
+  plain: { paddingHorizontal: space.md },
+  disabled: { opacity: 0.4 },
+  pressed: { opacity: 0.78 },
   buttonText: { fontFamily: fonts.sansMedium, fontSize: 16, color: colors.ink },
   primaryText: { color: colors.paper, fontFamily: fonts.sansBold },
   dangerText: { color: colors.surface, fontFamily: fonts.sansBold },
+  plainText: { color: colors.accent },
   chip: {
     minHeight: 36,
-    paddingHorizontal: space.md,
+    paddingHorizontal: 14,
     borderRadius: radius.chip,
     borderWidth: 1,
     borderColor: colors.lineStrong,
+    backgroundColor: 'transparent',
     justifyContent: 'center',
   },
   chipOn: { backgroundColor: colors.ink, borderColor: colors.ink },
-  chipText: { fontFamily: fonts.sansMedium, fontSize: 14, color: colors.ink2 },
-  chipTextOn: { color: colors.paper },
+  chipText: { fontFamily: fonts.sans, fontSize: 14, color: colors.ink2 },
+  chipTextOn: { color: colors.paper, fontFamily: fonts.sansMedium },
   label: { fontFamily: fonts.sansMedium, fontSize: 14, color: colors.ink2 },
   input: {
-    minHeight: 48,
+    minHeight: 50,
     borderWidth: 1,
     borderColor: colors.lineStrong,
     borderRadius: radius.control,
@@ -136,18 +198,32 @@ export const styles = StyleSheet.create({
     color: colors.ink,
     backgroundColor: colors.surface,
   },
-  multiline: { minHeight: 120, textAlignVertical: 'top' },
-  scrim: { flex: 1, backgroundColor: 'rgba(30,26,21,0.35)', justifyContent: 'center', padding: space.xl },
+  multiline: { minHeight: 120, lineHeight: 22, textAlignVertical: 'top' },
+  scrim: {
+    flex: 1,
+    backgroundColor: 'rgba(30,26,21,0.4)',
+    justifyContent: 'center',
+    padding: space.xl,
+  },
   dialog: {
     width: '100%',
-    maxWidth: 460,
+    maxWidth: 440,
     alignSelf: 'center',
     backgroundColor: colors.surface,
-    borderRadius: radius.card,
-    padding: space.xl,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: space.xxl,
     gap: space.md,
+    boxShadow: '0 12px 32px rgba(30,26,21,0.18)',
   },
-  dialogTitle: { fontFamily: fonts.serifBold, fontSize: 20, color: colors.ink },
+  dialogTitle: {
+    fontFamily: fonts.serifBold,
+    fontSize: 21,
+    lineHeight: 28,
+    color: colors.ink,
+    marginBottom: space.xs,
+  },
   toast: {
     position: 'absolute',
     left: space.lg,
@@ -162,18 +238,84 @@ export const styles = StyleSheet.create({
     borderRadius: radius.control,
     paddingLeft: space.lg,
     minHeight: 52,
+    boxShadow: '0 8px 24px rgba(30,26,21,0.22)',
   },
-  toastText: { flex: 1, fontFamily: fonts.sans, fontSize: 15, color: colors.paper },
-  toastAction: { minHeight: minTouch, minWidth: minTouch, paddingHorizontal: space.lg, justifyContent: 'center' },
-  toastActionText: { fontFamily: fonts.sansBold, fontSize: 15, color: colors.glowRing },
+  toastText: {
+    flex: 1,
+    fontFamily: fonts.sans,
+    fontSize: 15,
+    lineHeight: 21,
+    color: colors.paper,
+    paddingVertical: space.md,
+  },
+  toastAction: {
+    minHeight: minTouch,
+    minWidth: minTouch,
+    paddingHorizontal: space.lg,
+    justifyContent: 'center',
+  },
+  toastActionText: {
+    fontFamily: fonts.sansBold,
+    fontSize: 15,
+    color: colors.glowRing,
+  },
   errorBanner: {
     flexDirection: 'row',
     gap: space.md,
     alignItems: 'center',
     backgroundColor: colors.deleteBg,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
+    paddingHorizontal: space.xl,
+    minHeight: minTouch,
+    paddingVertical: space.sm,
   },
-  errorText: { flex: 1, fontFamily: fonts.sans, fontSize: 14, color: colors.deleteFg },
-  errorClose: { fontFamily: fonts.sansMedium, fontSize: 14, color: colors.deleteFg },
+  errorText: {
+    flex: 1,
+    fontFamily: fonts.sans,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.deleteFg,
+  },
+  errorClose: {
+    fontFamily: fonts.sansBold,
+    fontSize: 14,
+    color: colors.deleteFg,
+  },
+  iconButton: {
+    width: minTouch,
+    height: minTouch,
+    borderRadius: radius.chip,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconPressed: { backgroundColor: colors.sunk },
+  state: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.md,
+    padding: space.xxl,
+    backgroundColor: colors.paper,
+  },
+  stateTitle: {
+    fontFamily: fonts.serifBold,
+    fontSize: 24,
+    color: colors.ink,
+    textAlign: 'center',
+  },
+  stateBody: {
+    fontFamily: fonts.sans,
+    fontSize: 15,
+    lineHeight: 22,
+    color: colors.muted,
+    textAlign: 'center',
+    maxWidth: 360,
+  },
+  stateActions: {
+    marginTop: space.sm,
+    gap: space.sm,
+    alignSelf: 'stretch',
+    maxWidth: 320,
+    width: '100%',
+    marginHorizontal: 'auto',
+  },
 });
