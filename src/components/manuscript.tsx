@@ -22,6 +22,8 @@ type Props = {
   glow: boolean;
   // Short post checks: hits of this pattern (one capture group) are marked in the text.
   highlight?: RegExp | null;
+  // Short post hook beat (06-templates.md): the hook paragraph is labelled; in the beat the body dims.
+  hook?: { id: string | null; mode: boolean; count: string | null; over: boolean; onWriteOwn: () => void };
   onDecided: (r: Revision, action: 'keep' | 'toss') => void;
   onRedo: (r: Revision) => void;
 };
@@ -64,7 +66,7 @@ function layout(paragraphs: Paragraph[], revisions: Revision[]): Item[] {
 
 const DOUBLE_TAP_MS = 300;
 
-export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onToggle, focusRevisionId, focusParagraphId, glow, highlight = null, onDecided, onRedo }: Props) {
+export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onToggle, focusRevisionId, focusParagraphId, glow, highlight = null, hook, onDecided, onRedo }: Props) {
   const { bySection, numbers, saveParagraph, insertParagraphs, deleteParagraph, revisions, keepRevision, tossRevision, keptIds } = useWorkspace();
   const paragraphs = useMemo(() => bySection.get(sectionId) ?? [], [bySection, sectionId]);
   const [editing, setEditing] = useState<string | null>(null);
@@ -168,7 +170,7 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
     if (gone) onDeleted(gone);
   }
 
-  if (!paragraphs.length && !open.length) {
+  if (!paragraphs.length && !open.length && !hook?.mode) {
     return (
       <View style={styles.empty}>
         <Button label="Start typing" onPress={startTyping} />
@@ -189,6 +191,15 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
       contentContainerStyle={[styles.list, compact && styles.listCompact]}
       keyboardShouldPersistTaps="handled"
       initialNumToRender={30}
+      ListHeaderComponent={
+        hook?.mode && !(hook.id && byId.has(hook.id)) ? (
+          <View style={styles.noHook}>
+            <Text style={styles.hookLabel}>Hook</Text>
+            <Text style={styles.noHookText}>No hook yet. Pick one from chat, or write your own.</Text>
+            <Button label="Write my own" onPress={hook.onWriteOwn} style={{ alignSelf: 'flex-start' }} />
+          </View>
+        ) : undefined
+      }
       ListFooterComponent={
         <Pressable accessibilityRole="button" onPress={startTyping} style={({ pressed }) => [styles.add, pressed && { opacity: 0.7 }]}>
           <Icon name={icons.add} size={18} color={colors.accent} />
@@ -214,8 +225,17 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
         const at = position.get(item.id) ?? -1;
         const on = item.kind === 'prose' && at >= lo && at <= hi && lo >= 0;
         const near = glow && item.kind === 'prose' && (at === lo - 1 || at === hi + 1);
+        const isHook = hook?.id === item.id;
+        const dimmed = Boolean(hook?.mode) && !isHook;
         return (
-          <View style={[styles.row, on && styles.selected, near && styles.near]}>
+          <View pointerEvents={dimmed ? 'none' : 'auto'} style={dimmed ? { opacity: 0.35 } : undefined}>
+          {isHook ? (
+            <View style={styles.hookHead}>
+              <Text style={styles.hookLabel}>Hook</Text>
+              {hook?.count ? <Text style={[styles.hookCount, hook.over && { color: colors.deleteFg }]}>{hook.count}</Text> : null}
+            </View>
+          ) : null}
+          <View style={[styles.row, on && styles.selected, near && styles.near, isHook && styles.hookRow]}>
             {item.kind === 'prose' ? (
               <Pressable
                 accessibilityRole="checkbox"
@@ -263,6 +283,7 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
               </Pressable>
             )}
             </View>
+          </View>
           </View>
         );
       }}
@@ -411,6 +432,12 @@ function Editor({ paragraph, compact, onSplit, onEmptyBackspace, onDone }: Edito
 }
 
 const styles = StyleSheet.create({
+  hookHead: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm, marginLeft: 48, marginTop: space.sm },
+  hookLabel: { fontFamily: fonts.sansBold, fontSize: 12, color: colors.accentDeep, textTransform: 'uppercase', letterSpacing: 0.6 },
+  hookCount: { fontFamily: fonts.sans, fontSize: 12, color: colors.muted, fontVariant: ['tabular-nums'] },
+  hookRow: { borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: space.sm, marginBottom: space.sm },
+  noHook: { marginLeft: 48, marginVertical: space.md, gap: space.sm, padding: space.lg, borderRadius: radius.card, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.glowRing },
+  noHookText: { fontFamily: fonts.sans, fontSize: 15, color: colors.ink2 },
   strip: { position: 'absolute', top: space.xl, bottom: space.xl, right: 6, width: 6 },
   tick: { position: 'absolute', left: 0, right: 0, borderRadius: 2 },
   tickWritten: { backgroundColor: colors.lineStrong },

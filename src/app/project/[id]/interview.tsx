@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { kindLabel } from '@/components/bible';
 import { MicButton } from '@/components/mic';
 import { useAiGate } from '@/lib/ai-gate';
+import { platformFromAnswer } from '@/lib/platforms';
 import { Button, ErrorBanner, IconButton, StateView, icons } from '@/components/ui';
 import { answerInterview, loadInterview, type CardSuggestion, type ChatMessage } from '@/lib/ai';
 import { templates, type CardKind } from '@/lib/templates';
@@ -58,10 +59,13 @@ export default function Interview() {
   const q = questions[step];
   const forStep = (i: number) => messages.filter((m) => m.meta.interview_step === i);
   const followUpUsed = forStep(step).some((m) => m.role === 'assistant' && m.meta.follow_up);
+  // Offered only before the author has answered this step.
+  const suggestion = q && !forStep(step).length ? (project.interview.prefill?.[q.key] ?? null) : null;
   const openWorkspace = () => router.replace(`/project/${project.id}`);
 
   async function advance() {
-    await ws.updateProject({ interview: { step: step + 1, skipped: false } });
+    if (!project) return;
+    await ws.updateProject({ interview: { ...project.interview, step: step + 1, skipped: false } });
   }
 
   async function send(answer: string) {
@@ -80,7 +84,10 @@ export default function Interview() {
       });
       setMessages((m) => [...(m ?? []), ...r.messages.sort((a, b) => a.created_at.localeCompare(b.created_at))]);
       if (q.key === 'canon' && CANON[text]) await ws.updateProject({ canon_fidelity: CANON[text] });
-      if (!r.follow_up) await advance();
+      // One write, so the platform and the next step don't overwrite each other.
+      const interview = { ...project.interview, ...(q.key === 'where' ? { platform: platformFromAnswer(text) } : {}) };
+      if (!r.follow_up) await ws.updateProject({ interview: { ...interview, step: step + 1, skipped: false } });
+      else if (q.key === 'where') await ws.updateProject({ interview });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not send.');
       setDraft(text);
@@ -90,7 +97,8 @@ export default function Interview() {
   }
 
   async function skipRest() {
-    await ws.updateProject({ interview: { step, skipped: true } });
+    if (!project) return;
+    await ws.updateProject({ interview: { ...project.interview, step, skipped: true } });
     openWorkspace();
   }
 
@@ -154,6 +162,13 @@ export default function Interview() {
         {q && !done ? (
           <View style={styles.inputArea}>
             {gate.reason ? <Text style={styles.sub}>{gate.reason}</Text> : null}
+            {suggestion && !draft.trim() ? (
+              <View style={styles.suggest}>
+                <Text style={styles.suggestLabel}>From your description</Text>
+                <Text style={styles.text}>{suggestion}</Text>
+                <Button label="Use this" onPress={() => setDraft(suggestion)} style={{ alignSelf: 'flex-start' }} />
+              </View>
+            ) : null}
             {q.chips && !followUpUsed ? (
               <View style={styles.chips}>
                 {q.chips.map((c) => (
@@ -236,6 +251,8 @@ function Suggestion({ suggestion: s, type }: { suggestion: CardSuggestion; type:
 }
 
 const styles = StyleSheet.create({
+  suggest: { gap: space.sm, padding: space.md, borderRadius: radius.control, backgroundColor: colors.glowBg },
+  suggestLabel: { fontFamily: fonts.sansBold, fontSize: 12, color: colors.accentDeep, textTransform: 'uppercase', letterSpacing: 0.5 },
   safe: { flex: 1, backgroundColor: colors.paper },
   bar: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.sm, paddingVertical: space.sm },
   title: { fontFamily: fonts.serifBold, fontSize: 18, color: colors.ink },

@@ -54,6 +54,10 @@ export async function sendChat(input: {
   section_id: string;
   message: string;
   selected_ids?: string[];
+  mode?: 'chat' | 'hook';
+  hook_id?: string | null;
+  platform?: string | null;
+  cutoff?: number | null;
 }) {
   const data = await invoke<ChatResult>('chat', input);
   return {
@@ -63,6 +67,7 @@ export async function sendChat(input: {
     cards: data.cards ?? [],
     new_section: data.new_section ?? null,
     idea: data.idea ?? null,
+    hook_options: data.hook_options ?? [],
   };
 }
 
@@ -73,6 +78,7 @@ type ChatResult = {
   cards?: BibleCard[];
   new_section?: { label: string } | null;
   idea?: { id: string; body: string } | null;
+  hook_options?: string[];
 };
 
 export async function extractBible(input: { project_id: string; revision_id: string; new_ids: string[] }) {

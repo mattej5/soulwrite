@@ -7,7 +7,16 @@ export type Project = {
   canon_fidelity: string | null;
   length_target: number | null;
   length_unit: 'words' | 'characters' | null;
-  interview: { step: number; skipped: boolean };
+  // prefill: interview answers suggested from the New project description (spec 12).
+  interview: {
+    step: number;
+    skipped: boolean;
+    prefill?: Record<string, string>;
+    description?: string;
+    // Short post: where it goes, and which paragraph is the hook (06-templates.md).
+    platform?: 'linkedin' | 'x' | 'threads' | 'other';
+    hook_id?: string | null;
+  };
   created_at: string;
   updated_at: string;
 };

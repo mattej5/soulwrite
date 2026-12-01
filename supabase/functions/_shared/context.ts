@@ -78,8 +78,8 @@ export async function buildContext(
   opts: { projectId: string; sectionId: string; targetIds?: string[]; insertAfter?: string | null; mentions?: number[] },
 ) {
   const [project, sections, cards, profiles, chat] = await Promise.all([
-    fail<{ id: string; type: string; title: string; canon_fidelity: string | null }>(
-      supabase.from('projects').select('id, type, title, canon_fidelity').eq('id', opts.projectId).single(),
+    fail<{ id: string; type: string; title: string; canon_fidelity: string | null; interview: { description?: string } | null }>(
+      supabase.from('projects').select('id, type, title, canon_fidelity, interview').eq('id', opts.projectId).single(),
     ),
     fail<Section[]>(
       supabase.from('sections').select('id, label, variant_group, is_default_variant').eq('project_id', opts.projectId).order('position'),
@@ -147,6 +147,7 @@ export async function buildContext(
     profile?.banned_words?.length ? `- Banned words: ${profile.banned_words.join(', ')}` : '',
     profile?.notes ? `- Notes: ${profile.notes}` : '',
   ].filter(Boolean).join('\n') || '(no voice rules yet)'}${samples.length ? `\n\n## Samples of the author's writing\n${samples.join('\n\n')}` : ''}`);
+  if (project.interview?.description) parts.push(`# The author's description of this project\n${project.interview.description}`);
   if (never.length) parts.push(`# Never\n${never.map((c, i) => `${i + 1}. ${c.body}`).join('\n')}`);
   const bible = bibleKinds
     .map(([k, label]) => {

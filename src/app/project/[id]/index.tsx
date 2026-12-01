@@ -8,6 +8,7 @@ import { ChatPanel } from '@/components/chat';
 import { Manuscript } from '@/components/manuscript';
 import { MicButton } from '@/components/mic';
 import { useAiGate } from '@/lib/ai-gate';
+import { platforms } from '@/lib/platforms';
 import { supabase } from '@/lib/supabase';
 import * as Clipboard from 'expo-clipboard';
 
@@ -42,6 +43,7 @@ export default function Workspace() {
   const [writing, setWriting] = useState(false);
   const [banned, setBanned] = useState<string[]>([]);
   const [check, setCheck] = useState<'dash' | 'banned' | null>(null);
+  const [hookMode, setHookMode] = useState(false);
   const shortPost = project?.type === 'short_post';
   const projectId = project?.id;
 
@@ -166,6 +168,53 @@ export default function Workspace() {
   const bannedCount = bannedRe ? (plain.match(bannedRe) ?? []).length : 0;
   const highlight = check === 'dash' ? dashRe : check === 'banned' ? bannedRe : null;
 
+  // Short post hook beat (06-templates.md).
+  const sectionParas = current ? (ws.bySection.get(current.id) ?? []) : [];
+  const hookId = shortPost && project?.interview.hook_id && sectionParas.some((p) => p.id === project.interview.hook_id) ? project.interview.hook_id : null;
+  const hookText = hookId ? (sectionParas.find((p) => p.id === hookId)?.body ?? '') : '';
+  const platform = platforms[project?.interview.platform ?? 'other'];
+  const hookCount = hookId
+    ? platform.cutoff
+      ? `${hookText.length} characters · about ${platform.cutoff} show on ${platform.label} before “more”`
+      : `${hookText.length} characters`
+    : null;
+  const bodyEmpty = !sectionParas.some((p) => p.kind === 'prose' && p.id !== hookId && p.body.trim());
+
+  async function setHook(id: string | null) {
+    if (project) await ws.updateProject({ interview: { ...project.interview, hook_id: id } });
+  }
+
+  // The picked option replaces the hook (or opens the post) as kept text, so it carries the ochre wash.
+  async function pickHook(text: string) {
+    if (!project || !current || !supabase) return;
+    const old = hookId ? sectionParas.find((p) => p.id === hookId) : null;
+    const { data, error } = await supabase
+      .from('revisions')
+      .insert({
+        project_id: project.id,
+        section_id: current.id,
+        source: 'chat',
+        intent: 'Hook',
+        range_ids: old ? [old.id] : [],
+        base_versions: old ? { [old.id]: old.version } : {},
+        original: old ? [{ id: old.id, body: old.body, kind: old.kind }] : [],
+        proposed: [{ body: text }],
+      })
+      .select('*')
+      .single();
+    if (error || !data) return setToast({ text: 'Could not use that hook.' });
+    ws.addRevision(data as Revision);
+    if (!(await ws.keepRevision(data.id, data as Revision))) return;
+    const { data: kept } = await supabase.from('revisions').select('result_ids').eq('id', data.id).single();
+    await setHook((kept?.result_ids as string[] | undefined)?.[0] ?? null);
+  }
+
+  async function writeOwnHook() {
+    if (!current) return;
+    const [p] = await ws.insertParagraphs(current.id, null, ['']);
+    if (p) await setHook(p.id);
+  }
+
   if (loading || !project || !t) return <Skeleton />;
 
   const manuscript = current ? (
@@ -179,6 +228,7 @@ export default function Workspace() {
       focusRevisionId={focusRev}
       focusParagraphId={focusPara}
       highlight={highlight}
+      hook={shortPost ? { id: hookId, mode: hookMode, count: hookCount, over: Boolean(platform.cutoff && hookText.length > platform.cutoff), onWriteOwn: writeOwnHook } : undefined}
       glow={Boolean(suggestion && selected.length)}
       onDecided={(r, action) =>
         setToast({
@@ -254,6 +304,7 @@ export default function Workspace() {
           }
           active={check}
           onCheck={(k) => setCheck((c) => (c === k ? null : k))}
+          hook={shortPost ? { on: hookMode, toggle: () => setHookMode((v) => !v) } : undefined}
         />
       ) : null}
 
@@ -292,6 +343,7 @@ export default function Workspace() {
                   clearSelection();
                 }}
                 onNotice={setToast}
+                hook={hookMode ? { id: hookId, platform: platform.label, cutoff: platform.cutoff, canDraftBody: Boolean(hookId && hookText.trim() && bodyEmpty), onPick: pickHook } : undefined}
               />
             ) : null}
           </View>
@@ -330,6 +382,7 @@ export default function Workspace() {
                   clearSelection();
                 }}
                 onNotice={setToast}
+                hook={hookMode ? { id: hookId, platform: platform.label, cutoff: platform.cutoff, canDraftBody: Boolean(hookId && hookText.trim() && bodyEmpty), onPick: pickHook } : undefined}
               /> : null}
           </KeyboardAvoidingView>
         </SafeAreaView>
@@ -417,6 +470,7 @@ function LengthBar({
   checks,
   active,
   onCheck,
+  hook,
 }: {
   text: string;
   unit: 'words' | 'characters';
@@ -424,6 +478,7 @@ function LengthBar({
   checks: CheckChip[];
   active: 'dash' | 'banned' | null;
   onCheck: (k: 'dash' | 'banned') => void;
+  hook?: { on: boolean; toggle: () => void };
 }) {
   // A lone dash or symbol is not a word.
   const count = unit === 'words' ? (text.match(/\S+/g) ?? []).filter((w) => /[A-Za-z0-9\u00C0-\uFFFF]/.test(w) && !/^[\u2014\u2013-]+$/.test(w)).length : text.length;
@@ -456,6 +511,15 @@ function LengthBar({
           </Text>
         </Pressable>
       ))}
+      {hook ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: hook.on }}
+          onPress={hook.toggle}
+          style={[styles.checkChip, hook.on ? styles.hookOn : styles.hookChip]}>
+          <Text style={[styles.checkChipText, { color: hook.on ? colors.paper : colors.accentDeep }]}>{hook.on ? 'Done with the hook' : 'Work the hook'}</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -681,6 +745,8 @@ function Skeleton() {
 }
 
 const styles = StyleSheet.create({
+  hookChip: { borderColor: colors.glowRing, backgroundColor: colors.glowBg },
+  hookOn: { borderColor: colors.ink, backgroundColor: colors.ink },
   writing: {
     position: 'absolute',
     bottom: 24,

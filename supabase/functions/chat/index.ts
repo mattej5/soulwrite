@@ -11,6 +11,11 @@ const Input = z.object({
   section_id: z.string().uuid(),
   message: z.string().trim().min(1).max(4000),
   selected_ids: z.array(z.string().uuid()).max(30).optional(),
+  // Short post hook beat (06-templates.md): chat works only on the hook.
+  mode: z.enum(['chat', 'hook']).default('chat'),
+  hook_id: z.string().uuid().nullish(),
+  platform: z.string().max(20).nullish(),
+  cutoff: z.number().int().min(1).max(5000).nullish(),
 });
 
 // Card kinds chat may suggest, per template (mirror of src/lib/templates.ts).
@@ -38,6 +43,7 @@ const Output = z.object({
   card_suggestions: z.array(z.object({ kind: z.string(), subject: z.string().max(200), body: z.string().max(1000) })).max(5),
   new_section: z.object({ label: z.string().max(200) }),
   save_idea: z.object({ body: z.string().max(4000) }),
+  hook_options: z.array(z.string().max(1000)).max(3),
 });
 
 const str = (description: string) => ({ type: 'string', description });
@@ -103,8 +109,9 @@ const OUTPUT_SCHEMA = {
       required: ['body'],
       additionalProperties: false,
     },
+    hook_options: { type: 'array', items: { type: 'string' }, description: 'Hook beat only: exactly 3 hook options. Otherwise empty.' },
   },
-  required: ['reply', 'range_suggestion', 'make_proposal', 'proposal', 'brief', 'card_suggestions', 'new_section', 'save_idea'],
+  required: ['reply', 'range_suggestion', 'make_proposal', 'proposal', 'brief', 'card_suggestions', 'new_section', 'save_idea', 'hook_options'],
   additionalProperties: false,
 };
 
@@ -127,11 +134,24 @@ Ideas: only when the author asks to save something as an idea, put it in save_id
 Truth about what happened: proposals, card suggestions and new sections wait for the author's decision, so never say you added, created or changed them. Say you drafted a proposal, suggested a card, or offered the section. Only a saved idea is done.
 Return JSON matching the schema.`;
 
+const hookTask = (hook: string | null, body: string, platform: string | null, cutoff: number | null) => `# Task: the hook
+The author is working the hook of a short post${platform ? ` for ${platform}` : ''}: the first line or two, which decides whether a reader expands the post or scrolls past.
+Current hook: ${hook ? `"${hook}"` : '(none yet)'}
+Body: ${body ? `\n${body}` : '(none yet)'}
+
+- If the chat, the interview and the body don't give you the one specific the hook should carry (a number, a scene, a line someone said, a mistake), ask for it in one question in the reply and return no options.
+- Otherwise return exactly 3 hooks in hook_options. Each is a complete hook in the author's voice, true to the body: never promise what the body does not deliver.${cutoff ? ` Keep each under about ${cutoff} characters, the point where ${platform ?? 'the platform'} cuts the post off behind "more".` : ''}
+- The three differ in angle (for example the scene, the claim, the mistake), not in wording.
+- No formulas: no "You won't believe", no numbered-list bait, no question the post never answers. No em dashes.
+- The reply names the three angles in one line. Never rate or praise a hook.
+- Leave make_proposal false and every other field empty.
+Return JSON matching the schema.`;
+
 export default {
   fetch: withSupabase({ auth: 'user' }, async (req, ctx) => {
     const parsed = Input.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return Response.json({ error: 'bad_input' }, { status: 400 });
-    const { project_id, section_id, message, selected_ids } = parsed.data;
+    const { project_id, section_id, message, selected_ids, mode, hook_id, platform, cutoff } = parsed.data;
     const db = ctx.supabase;
 
     try {
@@ -144,12 +164,23 @@ export default {
       const kinds = CARD_KINDS[built.project.type] ?? [];
       const sectionEmpty = !built.inSection.some((p) => p.kind === 'prose');
 
+      const prose = built.inSection.filter((p) => p.kind === 'prose');
+      const hook = mode === 'hook' ? (prose.find((p) => p.id === hook_id)?.body ?? null) : null;
+      const body = prose.filter((p) => p.id !== hook_id).map((p) => p.body).join('\n\n');
       const out = await generate(db, {
         system: built.system,
-        prompt: `${built.context}\n\n# Author's message\n${message}\n\n${task(kinds, sectionEmpty)}`,
+        prompt: `${built.context}\n\n# Author's message\n${message}\n\n${mode === 'hook' ? hookTask(hook, body, platform ?? null, cutoff ?? null) : task(kinds, sectionEmpty)}`,
         schema: OUTPUT_SCHEMA,
         validate: Output,
       });
+      if (mode === 'hook') {
+        out.make_proposal = false;
+        out.range_suggestion.paragraph_ids = [];
+        out.card_suggestions = [];
+        out.new_section.label = '';
+        out.save_idea.body = '';
+      }
+      const hook_options = mode === 'hook' ? out.hook_options.map((h) => h.trim()).filter(Boolean).slice(0, 3) : [];
 
       // A proposal is kept only if its range is real prose in this section.
       let revision = null;
@@ -222,6 +253,7 @@ export default {
       if (cards.length) meta.card_ids = cards.map((c) => c.id);
       if (new_section) meta.new_section = new_section;
       if (idea) meta.idea_id = idea.id;
+      if (hook_options.length) meta.hook_options = hook_options;
 
       // Saved only after a good reply, so a failed call leaves no half-finished exchange.
       const now = Date.now();
@@ -234,7 +266,7 @@ export default {
         .select('*');
       if (error) throw new Error(error.message);
 
-      return Response.json({ messages: rows, revision, range_suggestion, cards, new_section, idea });
+      return Response.json({ messages: rows, revision, range_suggestion, cards, new_section, idea, hook_options });
     } catch (e) {
       if (e instanceof AiError) return Response.json({ error: e.code }, { status: e.status });
       console.error('chat', e);

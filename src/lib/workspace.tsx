@@ -117,7 +117,8 @@ type WorkspaceState = {
   addRevision: (r: Revision) => void;
   // Pending cards from chat suggestions (spec 12).
   mergeCards: (cards: BibleCard[]) => void;
-  keepRevision: (id: string) => Promise<boolean>;
+  // Pass the revision when it was just added: state may not hold it yet.
+  keepRevision: (id: string, known?: Revision) => Promise<boolean>;
   tossRevision: (id: string) => Promise<boolean>;
   undoRevision: (id: string) => Promise<boolean>;
   // Bible changes made by extract-bible after a keep, newest last. The UI shows a toast per entry.
@@ -397,9 +398,9 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
 
   // Keep, toss and undo run as SQL functions; a refusal comes back as {ok:false, reason}.
   const decide = useCallback(
-    (fn: 'keep_revision' | 'toss_revision' | 'undo_revision', id: string) =>
+    (fn: 'keep_revision' | 'toss_revision' | 'undo_revision', id: string, known?: Revision) =>
       guard(async () => {
-        const rev = revisions.find((r) => r.id === id);
+        const rev = known ?? revisions.find((r) => r.id === id);
         const { data, error } = await db().rpc(fn, { rev: id });
         if (error) throw error;
         if (!data.ok) {
@@ -472,7 +473,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
     revisions,
     addRevision,
     mergeCards,
-    keepRevision: (id) => decide('keep_revision', id),
+    keepRevision: (id, known) => decide('keep_revision', id, known),
     tossRevision: (id) => decide('toss_revision', id),
     undoRevision: (id) => decide('undo_revision', id),
     cardUpdates,

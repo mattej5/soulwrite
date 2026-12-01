@@ -22,9 +22,11 @@ type Props = {
   onOpenBible: () => void;
   onSectionAdded: (id: string) => void;
   onNotice: (n: { text: string; action?: string; onAction?: () => void }) => void;
+  // Short post hook beat: chat works on the hook and offers three options.
+  hook?: { id: string | null; platform: string | null; cutoff: number | null; canDraftBody: boolean; onPick: (text: string) => void };
 };
 
-export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevision, onRangeSuggestion, onShowRevision, onOpenBible, onSectionAdded, onNotice }: Props) {
+export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevision, onRangeSuggestion, onShowRevision, onOpenBible, onSectionAdded, onNotice, hook }: Props) {
   const { revisions, mergeCards, addSection } = useWorkspace();
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [draft, setDraft] = useState('');
@@ -44,8 +46,8 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
     };
   }, [projectId]);
 
-  async function send() {
-    const message = draft.trim();
+  async function send(text?: string) {
+    const message = (text ?? draft).trim();
     if (!message || pending || blocked) return;
     setPending(message);
     setDraft('');
@@ -56,6 +58,7 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
         section_id: sectionId,
         message,
         selected_ids: selectedIds.length ? selectedIds : undefined,
+        ...(hook && !text ? { mode: 'hook' as const, hook_id: hook.id, platform: hook.platform, cutoff: hook.cutoff } : {}),
       });
       setMessages((m) => [...(m ?? []), ...added]);
       if (cards.length) mergeCards(cards);
@@ -76,6 +79,12 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
     } finally {
       setPending(null);
     }
+  }
+
+  function pickHook(m: ChatMessage, i: number) {
+    const meta = { ...m.meta, hook_picked: i };
+    setMessages((ms) => (ms ?? []).map((x) => (x.id === m.id ? { ...x, meta } : x)));
+    supabase?.from('chat_messages').update({ meta }).eq('id', m.id).then(() => {});
   }
 
   // A new-section offer is answered once; the answer is stored on the message.
@@ -157,6 +166,31 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
                 </View>
               ) : null}
               {item.meta.idea_id ? <Text style={styles.meta}>Saved to Ideas</Text> : null}
+              {Array.isArray(item.meta.hook_options) && item.meta.hook_options.length ? (
+                <View style={styles.offer}>
+                  {(item.meta.hook_options as string[]).map((h, i) =>
+                    item.meta.hook_picked === undefined || item.meta.hook_picked === i ? (
+                      <View key={i} style={styles.hookOption}>
+                        <Text style={styles.hookText}>{h}</Text>
+                        {item.meta.hook_picked === undefined && hook ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Use hook ${i + 1}`}
+                            onPress={() => {
+                              hook.onPick(h);
+                              pickHook(item, i);
+                            }}
+                            style={[styles.offerButton, styles.offerYes, { alignSelf: 'flex-start' }]}>
+                            <Text style={[styles.offerButtonText, { color: colors.paper }]}>Use this</Text>
+                          </Pressable>
+                        ) : item.meta.hook_picked === i ? (
+                          <Text style={styles.meta}>Used as the hook</Text>
+                        ) : null}
+                      </View>
+                    ) : null,
+                  )}
+                </View>
+              ) : null}
               {Array.isArray(item.meta.selected_ids) && item.meta.selected_ids.length ? (
                 <Text style={[styles.meta, styles.userMeta]}>
                   {item.meta.selected_ids.length === 1 ? 'About 1 selected paragraph' : `About ${item.meta.selected_ids.length} selected paragraphs`}
@@ -171,13 +205,24 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
           {gate.reason ?? error}
         </Text>
       ) : null}
+      {hook?.canDraftBody ? (
+        <View style={styles.hookBar}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={Boolean(pending) || blocked}
+            onPress={() => send('Draft the body from this hook. Pay it off; do not repeat it.')}
+            style={styles.offerButton}>
+            <Text style={styles.offerButtonText}>Draft the body from this hook</Text>
+          </Pressable>
+        </View>
+      ) : null}
       <View style={styles.inputRow}>
         <TextInput
           aria-label="Message"
           value={draft}
           onChangeText={setDraft}
           editable={!blocked}
-          placeholder={selectedIds.length ? `Ask about ${selectedIds.length} selected…` : 'Talk it out…'}
+          placeholder={hook ? 'What should the hook carry?' : selectedIds.length ? `Ask about ${selectedIds.length} selected…` : 'Talk it out…'}
           placeholderTextColor={colors.muted}
           multiline
           rows={Platform.OS === 'web' ? 1 : undefined}
@@ -197,7 +242,7 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
           accessibilityLabel="Send"
           accessibilityState={{ disabled: !draft.trim() || Boolean(pending) || blocked }}
           disabled={!draft.trim() || Boolean(pending) || blocked}
-          onPress={send}
+          onPress={() => send()}
           style={({ pressed }) => [styles.send, (!draft.trim() || Boolean(pending) || blocked) && styles.sendOff, pressed && { opacity: 0.8 }]}>
           <Icon name={icons.send} size={20} color={colors.paper} />
         </Pressable>
@@ -249,6 +294,9 @@ function RevisionLink({ status, onShow }: { status?: Revision['status']; onShow:
 }
 
 const styles = StyleSheet.create({
+  hookOption: { gap: space.xs, paddingVertical: space.xs },
+  hookText: { fontFamily: fonts.serif, fontSize: 15, lineHeight: 22, color: colors.ink },
+  hookBar: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: space.md, paddingTop: space.sm },
   briefRow: { fontFamily: fonts.sans, fontSize: 13, lineHeight: 19, color: colors.ink2, marginTop: 2 },
   offer: { marginTop: space.sm, gap: space.sm, padding: space.sm, borderRadius: radius.control, backgroundColor: colors.glowBg },
   offerText: { fontFamily: fonts.sansMedium, fontSize: 14, color: colors.ink },

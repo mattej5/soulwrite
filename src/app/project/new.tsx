@@ -4,12 +4,15 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Chip, ErrorBanner, Field, IconButton, icons } from '@/components/ui';
+import { invokeFunction } from '@/lib/ai';
 import { createProject } from '@/lib/projects';
 import { templateList, templates, type ProjectType } from '@/lib/templates';
 import { colors, fonts, minTouch, radius, space } from '@/lib/theme';
 
 export default function NewProject() {
   const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [reading, setReading] = useState(false);
   const [type, setType] = useState<ProjectType>('novel');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,6 +34,15 @@ export default function NewProject() {
     setError(null);
     try {
       const id = await createProject(type, title, length);
+      if (next === 'interview' && description.trim()) {
+        setReading(true);
+        // Suggested answers only; a failure just means the interview starts empty.
+        await invokeFunction('start-project', {
+          project_id: id,
+          description: description.trim(),
+          questions: templates[type].interview.map((q) => ({ key: q.key, ask: q.ask })),
+        }).catch(() => null);
+      }
       router.replace(next === 'interview' ? `/project/${id}/interview` : `/project/${id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create the project.');
@@ -49,6 +61,15 @@ export default function NewProject() {
           </Text>
         </View>
         <Field label="Working title" value={title} onChangeText={setTitle} placeholder="Untitled" maxLength={200} autoFocus style={styles.titleInput} />
+        <Field
+          label="Describe it (optional)"
+          value={description}
+          onChangeText={setDescription}
+          placeholder="What it is, who it is for, what should happen"
+          multiline
+          maxLength={4000}
+          style={{ minHeight: 96 }}
+        />
 
         <View style={{ gap: space.md }} accessibilityRole="radiogroup" accessibilityLabel="What are you writing?">
           <Text style={styles.label}>What are you writing?</Text>
@@ -95,7 +116,7 @@ export default function NewProject() {
         ) : null}
 
         <View style={styles.actions}>
-          <Button label={`Start with ${questions} questions`} kind="primary" disabled={!title.trim() || busy} onPress={() => create('interview')} />
+          <Button label={reading ? 'Reading your description…' : `Start with ${questions} questions`} kind="primary" disabled={!title.trim() || busy} onPress={() => create('interview')} />
           <Button label="Skip, just talk it out" disabled={!title.trim() || busy} onPress={() => create('workspace')} />
         </View>
       </ScrollView>
