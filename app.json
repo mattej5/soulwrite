@@ -32,6 +32,13 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 200
         }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "SoulWrite uses the microphone when you tap the mic to dictate a message.",
+          "speechRecognitionPermission": "SoulWrite turns your dictation into text you can edit before sending."
+        }
       ]
     ],
     "experiments": {

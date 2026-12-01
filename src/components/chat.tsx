@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Icon, icons } from '@/components/ui';
+import { MicButton } from '@/components/mic';
 import { loadChat, sendChat, type ChatMessage } from '@/lib/ai';
 import type { RangeSuggestion, Revision } from '@/lib/types';
 import { colors, fonts, minTouch, radius, space } from '@/lib/theme';
@@ -132,6 +133,7 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
             }
           }}
         />
+        <MicButton value={draft} onChange={setDraft} disabled={Boolean(pending)} />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Send"

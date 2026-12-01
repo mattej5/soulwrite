@@ -15,6 +15,8 @@ export const icons = {
   back: { ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' },
   close: { ios: 'xmark', android: 'close', web: 'close' },
   add: { ios: 'plus', android: 'add', web: 'add' },
+  mic: { ios: 'mic', android: 'mic', web: 'mic' },
+  stop: { ios: 'stop.fill', android: 'stop', web: 'stop' },
   more: { ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' },
   lock: { ios: 'lock.fill', android: 'lock', web: 'lock' },
   projects: { ios: 'doc.text', android: 'description', web: 'description' },

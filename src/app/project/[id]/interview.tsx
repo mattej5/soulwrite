@@ -4,6 +4,7 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollVie
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { kindLabel } from '@/components/bible';
+import { MicButton } from '@/components/mic';
 import { Button, ErrorBanner, IconButton, StateView, icons } from '@/components/ui';
 import { answerInterview, loadInterview, type CardSuggestion, type ChatMessage } from '@/lib/ai';
 import { templates, type CardKind } from '@/lib/templates';
@@ -178,6 +179,7 @@ export default function Interview() {
                   }
                 }}
               />
+              <MicButton value={draft} onChange={setDraft} disabled={Boolean(pending)} />
               <Button label="Send" kind="primary" disabled={!draft.trim() || Boolean(pending)} onPress={() => send(draft)} />
             </View>
             <Button label="Skip this question" kind="plain" disabled={Boolean(pending)} onPress={advance} style={{ alignSelf: 'flex-start' }} />

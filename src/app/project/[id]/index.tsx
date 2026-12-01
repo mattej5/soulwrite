@@ -3,14 +3,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { BiblePanel } from '@/components/bible';
+import { BiblePanel, kindLabel } from '@/components/bible';
 import { ChatPanel } from '@/components/chat';
 import { Manuscript } from '@/components/manuscript';
+import { MicButton } from '@/components/mic';
 import * as Clipboard from 'expo-clipboard';
 
 import { propose } from '@/lib/ai';
 import { loadBannedWords } from '@/lib/projects';
-import { kindLabel } from '@/components/bible';
 import { Button, Chip, Dialog, ErrorBanner, Field, Icon, IconButton, Toast, icons } from '@/components/ui';
 import { templates } from '@/lib/templates';
 import { breakpoints, colors, fonts, minTouch, radius, space } from '@/lib/theme';
@@ -433,15 +433,18 @@ function IntentBar({ count, blocked, busy, initialIntent, reason, onClear, onRew
       <Text style={styles.intentLabel} nativeID="intent-label">
         {count === 1 ? 'What should change in this paragraph?' : `What should change in these ${count} paragraphs?`}
       </Text>
-      <TextInput
-        aria-label="What should change"
-        value={intent}
-        onChangeText={setIntent}
-        placeholder="Describe the change"
-        placeholderTextColor={colors.muted}
-        style={styles.intentInput}
-        onSubmitEditing={() => ready && onRewrite(intent.trim())}
-      />
+      <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
+        <TextInput
+          aria-label="What should change"
+          value={intent}
+          onChangeText={setIntent}
+          placeholder="Describe the change"
+          placeholderTextColor={colors.muted}
+          style={[styles.intentInput, { flex: 1 }]}
+          onSubmitEditing={() => ready && onRewrite(intent.trim())}
+        />
+        <MicButton value={intent} onChange={setIntent} disabled={busy} />
+      </View>
       <View style={{ flexDirection: 'row', gap: space.sm }}>
         <Button label="Clear" onPress={onClear} disabled={busy} style={{ minHeight: 50 }} />
         <Button
