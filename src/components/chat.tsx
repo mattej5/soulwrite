@@ -26,6 +26,9 @@ type Props = {
   hook?: { id: string | null; platform: string | null; cutoff: number | null; canDraftBody: boolean; onPick: (text: string) => void };
 };
 
+// Matches the chat function's limit (supabase/functions/chat/index.ts).
+const MAX_MESSAGE = 20000;
+
 export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevision, onRangeSuggestion, onShowRevision, onOpenBible, onSectionAdded, onNotice, hook }: Props) {
   const { revisions, mergeCards, addSection } = useWorkspace();
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
@@ -46,9 +49,12 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
     };
   }, [projectId]);
 
+  const over = draft.trim().length - MAX_MESSAGE;
+  const sendable = Boolean(draft.trim()) && over <= 0;
+
   async function send(text?: string) {
     const message = (text ?? draft).trim();
-    if (!message || pending || blocked) return;
+    if (!message || message.length > MAX_MESSAGE || pending || blocked) return;
     setPending(message);
     setDraft('');
     setError(null);
@@ -216,6 +222,9 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
           </Pressable>
         </View>
       ) : null}
+      {over > 0 ? (
+        <Text style={styles.over}>{over.toLocaleString()} characters over the {MAX_MESSAGE.toLocaleString()} limit.</Text>
+      ) : null}
       <View style={styles.inputRow}>
         <TextInput
           aria-label="Message"
@@ -240,10 +249,10 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Send"
-          accessibilityState={{ disabled: !draft.trim() || Boolean(pending) || blocked }}
-          disabled={!draft.trim() || Boolean(pending) || blocked}
+          accessibilityState={{ disabled: !sendable || Boolean(pending) || blocked }}
+          disabled={!sendable || Boolean(pending) || blocked}
           onPress={() => send()}
-          style={({ pressed }) => [styles.send, (!draft.trim() || Boolean(pending) || blocked) && styles.sendOff, pressed && { opacity: 0.8 }]}>
+          style={({ pressed }) => [styles.send, (!sendable || Boolean(pending) || blocked) && styles.sendOff, pressed && { opacity: 0.8 }]}>
           <Icon name={icons.send} size={20} color={colors.paper} />
         </Pressable>
       </View>
@@ -327,6 +336,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
     paddingVertical: space.sm,
   },
+  over: { fontFamily: fonts.sans, fontSize: 13, color: colors.deleteFg, paddingHorizontal: space.lg, paddingTop: space.sm },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',

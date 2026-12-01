@@ -9,7 +9,7 @@ import { bibleCheck, CONTINUITY_SCHEMA, PROPOSED_SCHEMA, saveRevision, spanRange
 const Input = z.object({
   project_id: z.string().uuid(),
   section_id: z.string().uuid(),
-  message: z.string().trim().min(1).max(4000),
+  message: z.string().trim().min(1).max(20000),
   selected_ids: z.array(z.string().uuid()).max(30).optional(),
   // Short post hook beat (06-templates.md): chat works only on the hook.
   mode: z.enum(['chat', 'hook']).default('chat'),
