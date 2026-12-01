@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SoulWrite wordmark options</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&family=Inter:wght@400;500&family=Pinyon+Script&family=Petit+Formal+Script&family=Allura&family=Parisienne&family=Great+Vibes&family=Mrs+Saint+Delafield&family=Dancing+Script:wght@500;600&family=Homemade+Apple&display=swap" rel="stylesheet">
+<style>
+  :root { --paper:#F7F2E8; --surface:#FFFDF8; --ink:#1E1A15; --muted:#625A50; --line:#E3DACB; --accent:#9C5A12; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:Inter, sans-serif; }
+  header { padding:28px 40px 8px; }
+  h1 { font:600 22px Literata, serif; margin:0 0 4px; }
+  header p { margin:0; color:var(--muted); font-size:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(420px,1fr)); gap:18px; padding:20px 40px 40px; }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:16px; overflow:hidden; }
+  .label { display:flex; justify-content:space-between; padding:12px 18px; border-bottom:1px solid var(--line); font-size:13px; color:var(--muted); }
+  .label b { color:var(--ink); font-weight:500; }
+  .hero { padding:26px 18px 18px; text-align:center; }
+  .mark { display:inline-flex; align-items:baseline; gap:0.16em; white-space:nowrap; }
+  .write { font-family:Literata, serif; font-weight:600; letter-spacing:-0.01em; }
+  .hero .write { font-size:46px; }
+  .bar { display:flex; align-items:center; gap:10px; padding:10px 18px; border-top:1px solid var(--line); background:var(--paper); }
+  .bar .write { font-size:18px; }
+  .bar .tab { margin-left:auto; font-size:13px; color:var(--muted); }
+  .dark { background:var(--ink); color:var(--paper); padding:18px; text-align:center; }
+  .dark .write { font-size:30px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>“Soul” in a script face, “Write” in Literata</h1>
+  <p>Each card: header size, the 18 px top-bar size, and reversed. Script faces are scaled up so their small letters match Literata’s.</p>
+</header>
+<div class="grid" id="grid"></div>
+<script>
+  // [family, scale relative to Literata, note]
+  const fonts = [
+    ['Pinyon Script', 1.35, 'formal copperplate'],
+    ['Petit Formal Script', 1.05, 'formal, more legible small'],
+    ['Allura', 1.45, 'light, elegant'],
+    ['Parisienne', 1.25, 'rounded, warm'],
+    ['Great Vibes', 1.4, 'flourished'],
+    ['Mrs Saint Delafield', 1.7, 'quick pen, signature-like'],
+    ['Dancing Script', 1.15, 'casual, sturdy'],
+    ['Homemade Apple', 0.9, 'real handwriting'],
+  ];
+  const mark = (f, s, size) =>
+    `<span class="mark"><span style="font-family:'${f}';font-size:${Math.round(size * s)}px;color:var(--accent);margin-right:${Math.round(size * 0.14)}px">Soul</span><span class="write" style="font-size:${size}px">Write</span></span>`;
+  document.getElementById('grid').innerHTML = fonts.map(([f, s, note], i) => `
+    <div class="card">
+      <div class="label"><b>${i + 1}. ${f}</b><span>${note}</span></div>
+      <div class="hero">${mark(f, s, 46)}</div>
+      <div class="bar">${mark(f, s, 18)}<span class="tab">Projects · Voice · Account</span></div>
+      <div class="dark">${mark(f, s, 30).replace('var(--accent)', '#E0B865')}</div>
+    </div>`).join('');
+</script>
+</body>
+</html>

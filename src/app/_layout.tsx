@@ -1,4 +1,5 @@
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter';
+import { HomemadeApple_400Regular } from '@expo-google-fonts/homemade-apple';
 import { Literata_400Regular, Literata_600SemiBold, useFonts } from '@expo-google-fonts/literata';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -17,6 +18,7 @@ function RootStack() {
   const [fontsLoaded] = useFonts({
     Literata_400Regular,
     Literata_600SemiBold,
+    HomemadeApple_400Regular,
     Inter_400Regular,
     Inter_500Medium,
     Inter_600SemiBold,

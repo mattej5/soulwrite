@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Wordmark } from '@/components/wordmark';
 import { Icon, icons } from '@/components/ui';
 import { sendMagicLink, useAuth } from '@/lib/auth';
 import { colors, fonts, minTouch, radius, space } from '@/lib/theme';
@@ -37,9 +38,7 @@ export default function SignIn() {
         <View style={styles.column}>
           <View style={styles.brand}>
             <Image source={require('@/assets/images/icon.png')} style={styles.icon} accessibilityIgnoresInvertColors />
-            <Text style={styles.wordmark} accessibilityRole="header">
-              SoulWrite
-            </Text>
+            <Wordmark size={36} />
           </View>
 
           {status === 'sent' ? (

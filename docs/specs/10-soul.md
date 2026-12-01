@@ -62,6 +62,7 @@ Specifics have no signal yet. A later version can ask the bible check to flag ge
 
 ## Branding
 
-- Wordmark: "Soul" in a script face, "Write" in Literata. Test two or three script faces from Google Fonts at the title size and at 18 px.
+- Wordmark: "Soul" in Homemade Apple, "Write" in Literata SemiBold (chosen 2026-12-01 from eight faces in `docs/wordmark-options.html`, because it looks written by a person). Built as `src/components/wordmark.tsx`, used on sign-in (36) and Projects (26).
+- Homemade Apple stops reading below about 24 px, so the wordmark never goes in the 18 px top bar.
 - The logo mark and app icon come from Gemini. Cursive does not survive at icon size, so the icon is a separate mark, not the wordmark.
 - The script face is for the wordmark only. It is never used for body text, buttons or labels.

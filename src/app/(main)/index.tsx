@@ -4,6 +4,7 @@ import { FlatList, Pressable, StyleSheet, Text, useWindowDimensions, View } from
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Chip, Dialog, ErrorBanner, Field, Icon, icons } from '@/components/ui';
+import { Wordmark } from '@/components/wordmark';
 import { deleteProject, listProjects, renameProject, statusLine, type ProjectSummary } from '@/lib/projects';
 import { templates } from '@/lib/templates';
 import { breakpoints, colors, fonts, minTouch, radius, space } from '@/lib/theme';
@@ -57,6 +58,9 @@ export default function Projects() {
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       {error ? <ErrorBanner text={error} onClose={() => setError(null)} /> : null}
       <View style={[styles.column, columns === 2 && styles.columnWide]}>
+        <View style={{ marginBottom: -space.md }}>
+          <Wordmark size={26} />
+        </View>
         <View style={styles.header}>
           <Text style={styles.title} accessibilityRole="header">
             Projects
