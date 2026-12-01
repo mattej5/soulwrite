@@ -56,6 +56,18 @@ type Question = { key: string; ask: string; chips?: string[]; makesCards: CardKi
   2. "What's the one thing you want to say?"
 - Short posts lean on the voice profile. The interview is short on purpose.
 
+### The hook (spec only, questions answered 2026-12-01, not built)
+
+A short post lives or dies on its first line or two: the reader decides from the hook whether to expand or scroll past. So the short post gets one beat where all the focus goes to the hook.
+
+- **The hook is the post's first paragraph.** In the workspace it sits apart from the body under a "Hook" label, with its own length count. The fingerprint strip and the ink wash (spec 10) treat it like any paragraph.
+- **Hook beat:** a focused mode for the hook alone. The body dims, the hook field is the only editable text, and chat's task becomes the hook. It ends when the author taps Done or edits the body.
+- **Either order:** the author can start from the hook or from the body, whichever comes first, and the beat opens from a "Work the hook" button at any time. With a body and no hook, the options are built from the body. With a hook and no body, the beat ends with "Draft the body from this hook", which asks chat for a body proposal that pays the hook off. With both, the beat sharpens the hook against the body.
+- **What chat does in the beat:** it reads the point (interview answer 2), the body if there is one, the voice and the platform, then asks for the one specific the hook should carry (a number, a scene, a line someone said, a mistake), one question at a time, like the brief in spec 12. It never praises a hook or rates one.
+- **Three options:** once it has the specific, chat returns one proposal card holding three hook options. The author picks one (or Toss for none); the pick lands as the hook with the ochre wash until the author edits it. The options differ in angle, not in wording tweaks.
+- **Checks on the hook:** the same em dash and banned-word chips as the body, plus a length count against the preview cutoff of the platform from interview answer 1 (the point where the platform truncates the post behind "more"). The cutoffs must be looked up from each platform's own documentation at build time, not assumed. "Other" shows the count with no cutoff.
+- **Rules:** no hook formulas in the prompt ("You won't believe", numbered-list bait, questions the post never answers). The hook must be true to the body: the bible check flags a hook that promises something the body does not deliver.
+
 ## Interview behavior
 
 - The `chat` function runs the interview, using the current question as its task. It asks one question at a time, never two.
