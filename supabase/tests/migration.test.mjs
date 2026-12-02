@@ -260,5 +260,26 @@ ok(after.calls === 2 && after.i === 125, 'ai_tokens adds tokens without counting
   ok((await one(A, `select count(*)::int c from checkpoints where revision_id = $1 and label = 'Before: tighten the fight'`, [rev])).c === 1, 'large proposal takes a checkpoint');
 }
 
+// Channels (spec 16): posts carry a point, a posted date and their own hook.
+{
+  const ch = (await one(A, `insert into projects (type, title) values ('short_post', 'LinkedIn') returning id`)).id;
+  const p1 = (await one(A, `insert into sections (project_id, position, label, point) values ($1, 1, 'Untitled post', 'Hiring is a writing problem') returning id`, [ch])).id;
+  const p2 = (await one(A, `insert into sections (project_id, position, label) values ($1, 2, 'Untitled post') returning id`, [ch])).id;
+  const hook = (await one(A, `insert into paragraphs (section_id, position, body) values ($1, 1, 'I hired the wrong person twice.') returning id`, [p1])).id;
+  await as(A, `update sections set hook_id = $1, posted_at = now() where id = $2`, [hook, p1]);
+  const row = await one(A, `select point, hook_id, posted_at is not null posted from sections where id = $1`, [p1]);
+  ok(row.point === 'Hiring is a writing problem' && row.hook_id === hook && row.posted, 'a post keeps its point, hook and posted date');
+  ok((await one(A, `select posted_at from sections where id = $1`, [p2])).posted_at === null, 'a new post is a draft');
+  await as(A, `delete from paragraphs where id = $1`, [hook]);
+  ok((await one(A, `select hook_id from sections where id = $1`, [p1])).hook_id === null, 'deleting the hook paragraph clears the hook');
+  const cpid = (await one(A, `select create_checkpoint($1, 'posts') id`, [ch])).id;
+  const snap = (await one(A, `select snapshot from checkpoints where id = $1`, [cpid])).snapshot;
+  ok(snap.sections.some((x) => x.point === 'Hiring is a writing problem'), 'checkpoints keep the post point');
+  await as(A, `update sections set point = 'changed', posted_at = null where id = $1`, [p1]);
+  await as(A, `select restore_checkpoint($1)`, [cpid]);
+  const back = await one(A, `select point, posted_at is not null posted from sections where id = $1`, [p1]);
+  ok(back.point === 'Hiring is a writing problem' && back.posted, 'restore brings back the point and posted date');
+}
+
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

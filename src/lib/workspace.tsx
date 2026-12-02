@@ -109,6 +109,7 @@ type WorkspaceState = {
   restoreParagraph: (p: Paragraph) => Promise<void>;
   addSection: (label: string) => Promise<Section | null>;
   renameSection: (id: string, label: string) => Promise<void>;
+  updateSection: (id: string, patch: Partial<Pick<Section, 'label' | 'point' | 'posted_at' | 'hook_id'>>) => Promise<void>;
   deleteSection: (id: string) => Promise<void>;
   addCard: (card: NewCard) => Promise<void>;
   updateCard: (id: string, patch: Partial<BibleCard>) => Promise<void>;
@@ -308,6 +309,16 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
     [guard],
   );
 
+  const updateSection = useCallback(
+    (id: string, patch: Partial<Pick<Section, 'label' | 'point' | 'posted_at' | 'hook_id'>>) =>
+      guard(async () => {
+        setSections((ss) => ss.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+        const { error } = await db().from('sections').update(patch).eq('id', id);
+        if (error) throw error;
+      }, undefined),
+    [guard],
+  );
+
   const deleteSection = useCallback(
     (id: string) =>
       guard(async () => {
@@ -474,6 +485,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
     restoreParagraph,
     addSection,
     renameSection,
+    updateSection,
     deleteSection,
     addCard,
     updateCard,

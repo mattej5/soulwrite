@@ -29,6 +29,10 @@ export type Section = {
   variant_group: string | null;
   variant_label: string | null;
   is_default_variant: boolean;
+  // Channels (spec 16): a post's point, when it went out, and its hook paragraph.
+  point: string | null;
+  posted_at: string | null;
+  hook_id: string | null;
 };
 
 export type ParagraphKind = 'prose' | 'break' | 'note' | 'image';

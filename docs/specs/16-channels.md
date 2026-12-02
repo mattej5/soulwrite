@@ -2,7 +2,7 @@
 
 A short post is too small to be a project. Today every post is its own project, so a week of LinkedIn posts is seven projects with seven copies of the same platform answer, and an idea for a post can only start a new one. This spec makes the short post project a **channel**: one account or audience (your LinkedIn, one X account) that holds many posts.
 
-Status: spec, written 2026-12-02. Not built.
+Status: built 2026-12-02 (migration 0014). Open questions taken at their defaults.
 
 ## The model
 
@@ -70,3 +70,10 @@ alter table sections add column posted_at timestamptz;                          
 1. Should the post list show newest first, or keep the author's order like chapters? Default: newest first, with drafts above posted posts.
 2. Should a post's label come from its hook automatically? Default: yes, until the author renames it.
 3. Should the voice profile get per-channel refinements (a LinkedIn register and an X register)? Default: no; use the channel's Style cards, as decided for projects in 2026-12-01.
+
+## Build notes (2026-12-02)
+
+- The hook moved from `projects.interview.hook_id` to `sections.hook_id`, so each post has its own.
+- On a phone, Mark posted and Copy are icon buttons in the top bar; on wider screens they are text buttons.
+- Checkpoints (spec 14) save and restore each post's point, posted date and hook.
+- Not built: linking the idea to the post as an `idea_uses` row (the idea's project is set to the channel instead).

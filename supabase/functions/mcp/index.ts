@@ -22,7 +22,7 @@ const INSTRUCTIONS = `SoulWrite is the author's writing workspace. You act for t
 const CARD_KINDS = ['premise', 'character', 'canon_rule', 'style_rule', 'negative_constraint', 'world_fact', 'thread'] as const;
 const IDEA_KINDS = ['line', 'hook', 'scene', 'twist', 'image', 'post', 'article'] as const;
 const PROJECT_TYPES = ['novel', 'article', 'script', 'short_post'] as const;
-const SECTION_LABEL: Record<(typeof PROJECT_TYPES)[number], string> = { novel: 'Chapter 1', article: 'Section 1', script: 'Segment 1', short_post: 'Post' };
+const SECTION_LABEL: Record<(typeof PROJECT_TYPES)[number], string> = { novel: 'Chapter 1', article: 'Section 1', script: 'Segment 1', short_post: 'Untitled post' };
 
 const text = (value: unknown) => ({ content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] });
 const fail = (message: string) => ({ content: [{ type: 'text' as const, text: message }], isError: true });
@@ -33,11 +33,11 @@ async function rows<T>(q: PromiseLike<{ data: T | null; error: { message: string
   return data as T;
 }
 
-type Section = { id: string; label: string; position: number; variant_group: string | null; is_default_variant: boolean };
+type Section = { id: string; label: string; position: number; variant_group: string | null; is_default_variant: boolean; point: string | null; posted_at: string | null };
 
 async function loadProject(db: SupabaseClient, projectId: string) {
   const sections = await rows<Section[]>(
-    db.from('sections').select('id, label, position, variant_group, is_default_variant').eq('project_id', projectId).order('position'),
+    db.from('sections').select('id, label, position, variant_group, is_default_variant, point, posted_at').eq('project_id', projectId).order('position'),
   );
   const paras = sections.length ? await allParagraphs(db, sections.map((s) => s.id)) : [];
   const numbers = numberParagraphs(sections, paras);
@@ -104,6 +104,7 @@ function register(server: McpServer, db: SupabaseClient) {
             id: s.id,
             label: s.label,
             variant_group: s.variant_group,
+            ...(project.type === 'short_post' ? { point: s.point, posted: s.posted_at } : {}),
             paragraphs: nums.length ? `¶${Math.min(...nums)}–¶${Math.max(...nums)}` : 'empty',
           };
         }),
@@ -354,16 +355,28 @@ function register(server: McpServer, db: SupabaseClient) {
 
   tool(
     'add_section',
-    'Add a section (a chapter, a segment) at the end of a project.',
-    z.object({ project_id: z.string().uuid(), label: z.string().trim().min(1).max(200) }),
-    async ({ project_id, label }) => {
+    'Add a section at the end of a project: a chapter, a segment, or in a Posts channel a new post. For a post, give its point (the one thing it says); the label can be "Untitled post".',
+    z.object({ project_id: z.string().uuid(), label: z.string().trim().min(1).max(200), point: z.string().trim().max(1000).optional() }),
+    async ({ project_id, label, point }) => {
       const last = await rows<{ position: number }[]>(
         db.from('sections').select('position').eq('project_id', project_id).order('position', { ascending: false }).limit(1),
       );
       const s = await rows<{ id: string; label: string }>(
-        db.from('sections').insert({ project_id, position: (last[0]?.position ?? 0) + 1, label }).select('id, label').single(),
+        db.from('sections').insert({ project_id, position: (last[0]?.position ?? 0) + 1, label, point: point || null }).select('id, label').single(),
       );
       return text(s);
+    },
+  );
+
+  tool(
+    'mark_posted',
+    'Mark a post in a Posts channel as posted (or back to draft). SoulWrite does not publish anything; this records that the author posted it.',
+    z.object({ section_id: z.string().uuid(), posted: z.boolean() }),
+    async ({ section_id, posted }) => {
+      const s = await rows<{ id: string; label: string; posted_at: string | null } | null>(
+        db.from('sections').update({ posted_at: posted ? new Date().toISOString() : null }).eq('id', section_id).select('id, label, posted_at').maybeSingle(),
+      );
+      return s ? text(s) : fail('No post with that id.');
     },
   );
 

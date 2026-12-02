@@ -14,7 +14,7 @@ import { supabase } from '@/lib/supabase';
 import * as Clipboard from 'expo-clipboard';
 
 import { propose } from '@/lib/ai';
-import { loadBannedWords } from '@/lib/projects';
+import { copyPost, listChannels, loadBannedWords, NEW_POST } from '@/lib/projects';
 import { Button, Chip, Dialog, ErrorBanner, Field, Icon, IconButton, Toast, icons } from '@/components/ui';
 import { templates } from '@/lib/templates';
 import { breakpoints, colors, fonts, minTouch, radius, space } from '@/lib/theme';
@@ -29,7 +29,7 @@ export default function Workspace() {
   const wide = width >= breakpoints.wide;
 
   // Links from Ideas: open a section, scroll to a paragraph, or place an idea after a paragraph.
-  const params = useLocalSearchParams<{ section?: string; focus?: string; place?: string; after?: string }>();
+  const params = useLocalSearchParams<{ section?: string; focus?: string; place?: string; after?: string; hook?: string }>();
   const [sectionId, setSectionId] = useState<string | null>(params.section || null);
   const [panel, setPanel] = useState<'chat' | 'bible'>('chat');
   const [picker, setPicker] = useState(false);
@@ -46,7 +46,7 @@ export default function Workspace() {
   const [drafting, setDrafting] = useState<{ after: string | null; label: string } | null>(null);
   const [banned, setBanned] = useState<string[]>([]);
   const [check, setCheck] = useState<'dash' | 'banned' | null>(null);
-  const [hookMode, setHookMode] = useState(false);
+  const [hookMode, setHookMode] = useState(params.hook === '1');
   const shortPost = project?.type === 'short_post';
   const projectId = project?.id;
 
@@ -81,8 +81,28 @@ export default function Workspace() {
   };
   const focusReq = ws.focusRequest && ws.focusRequest.n !== handledFocus ? ws.focusRequest : null;
   const focusSection = focusReq ? sections.find((s) => (ws.bySection.get(s.id) ?? []).some((p) => p.id === focusReq.id)) : null;
+  // Channels (spec 16): posts list drafts first, then newest first. A post shows its hook until it is renamed.
+  const listed = useMemo(
+    () =>
+      project?.type === 'short_post'
+        ? [...sections].sort((a, b) => Number(Boolean(a.posted_at)) - Number(Boolean(b.posted_at)) || b.position - a.position)
+        : sections,
+    [project?.type, sections],
+  );
+  const labelOf = (s: Section) => {
+    if (project?.type !== 'short_post' || s.label !== NEW_POST) return s.label;
+    const list = ws.bySection.get(s.id) ?? [];
+    const first = (list.find((p) => p.id === s.hook_id) ?? list.find((p) => p.kind === 'prose' && p.body.trim()))?.body.trim();
+    if (!first) return s.label;
+    const words = first.split(/\s+/);
+    return words.length > 7 ? `${words.slice(0, 7).join(' ')}…` : first;
+  };
+  const tagOf = (s: Section) => (project?.type === 'short_post' ? (s.posted_at ? 'Posted' : 'Draft') : null);
   const current =
-    focusSection ?? sections.find((s) => s.id === sectionId) ?? sections.find((s) => s.is_default_variant) ?? sections[0] ?? null;
+    focusSection ??
+    sections.find((s) => s.id === sectionId) ??
+    (project?.type === 'short_post' ? listed[0] : (sections.find((s) => s.is_default_variant) ?? sections[0])) ??
+    null;
 
   // A selection is the span from the first to the last picked paragraph, prose only.
   const span = useMemo(() => {
@@ -210,7 +230,7 @@ export default function Workspace() {
 
   // Short post hook beat (06-templates.md).
   const sectionParas = current ? (ws.bySection.get(current.id) ?? []) : [];
-  const hookId = shortPost && project?.interview.hook_id && sectionParas.some((p) => p.id === project.interview.hook_id) ? project.interview.hook_id : null;
+  const hookId = shortPost && current?.hook_id && sectionParas.some((p) => p.id === current.hook_id) ? current.hook_id : null;
   const hookText = hookId ? (sectionParas.find((p) => p.id === hookId)?.body ?? '') : '';
   const platform = platforms[project?.interview.platform ?? 'other'];
   const hookCount = hookId
@@ -220,8 +240,46 @@ export default function Workspace() {
     : null;
   const bodyEmpty = !sectionParas.some((p) => p.kind === 'prose' && p.id !== hookId && p.body.trim());
 
+  // Channels (spec 16).
+  const [copying, setCopying] = useState<string | null>(null);
+  const [channels, setChannels] = useState<{ id: string; title: string }[] | null>(null);
+  const [pointDraft, setPointDraft] = useState<{ id: string; text: string } | null>(null);
+  async function newPost() {
+    const s = await ws.addSection(NEW_POST);
+    if (s) {
+      pickSection(s.id);
+      setHookMode(false);
+    }
+  }
+  useEffect(() => {
+    if (!copying) return;
+    let live = true;
+    listChannels()
+      .then((c) => live && setChannels(c.filter((x) => x.id !== projectId)))
+      .catch(() => live && setChannels([]));
+    return () => {
+      live = false;
+    };
+  }, [copying, projectId]);
+  const point = pointDraft && pointDraft.id === current?.id ? pointDraft.text : (current?.point ?? '');
+  const savePoint = () => {
+    if (current && pointDraft?.id === current.id && pointDraft.text.trim() !== (current.point ?? '')) {
+      ws.updateSection(current.id, { point: pointDraft.text.trim() || null });
+    }
+    setPointDraft(null);
+  };
+
+  const togglePosted = () => {
+    if (current) ws.updateSection(current.id, { posted_at: current.posted_at ? null : new Date().toISOString() });
+  };
+  const copyPlain = async () => {
+    if (!plain) return;
+    await Clipboard.setStringAsync(plain);
+    setToast({ text: 'Copied as plain text.' });
+  };
+
   async function setHook(id: string | null) {
-    if (project) await ws.updateProject({ interview: { ...project.interview, hook_id: id } });
+    if (current) await ws.updateSection(current.id, { hook_id: id });
   }
 
   // The picked option replaces the hook (or opens the post) as kept text, so it carries the ochre wash.
@@ -300,7 +358,7 @@ export default function Workspace() {
           {!t.singleSection && current && !wide ? (
             <Pressable accessibilityRole="button" accessibilityLabel="Choose section" onPress={() => setPicker(true)} style={styles.picker}>
               <Text style={styles.pickerText} numberOfLines={1}>
-                {current.label}
+                {labelOf(current)}
               </Text>
               <Icon name={icons.down} size={16} color={colors.muted} />
             </Pressable>
@@ -325,15 +383,23 @@ export default function Workspace() {
             ) : null}
           </Pressable>
         ) : null}
+        {shortPost && current ? (
+          regular ? (
+            <Button
+              label={current.posted_at ? 'Posted' : 'Mark posted'}
+              kind={current.posted_at ? 'plain' : 'secondary'}
+              onPress={togglePosted}
+            />
+          ) : (
+            <IconButton icon={current.posted_at ? icons.posted : icons.unposted} label={current.posted_at ? 'Posted. Mark as draft' : 'Mark posted'} onPress={togglePosted} />
+          )
+        ) : null}
         {shortPost ? (
-          <Button
-            label="Copy"
-            onPress={async () => {
-              await Clipboard.setStringAsync(plain);
-              setToast({ text: 'Copied as plain text.' });
-            }}
-            disabled={!plain}
-          />
+          regular ? (
+            <Button label="Copy" onPress={copyPlain} disabled={!plain} />
+          ) : (
+            <IconButton icon={icons.copy} label="Copy" onPress={copyPlain} />
+          )
         ) : null}
       </View>
 
@@ -358,9 +424,23 @@ export default function Workspace() {
 
       <KeyboardAvoidingView style={styles.body} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {wide && !t.singleSection ? (
-          <SectionList sections={sections} currentId={current?.id ?? null} onPick={pickSection} onManage={() => setPicker(true)} />
+          <SectionList sections={listed} labelOf={labelOf} tagOf={tagOf} heading={shortPost ? 'Posts' : 'Sections'} currentId={current?.id ?? null} onPick={pickSection} onManage={() => setPicker(true)} onNewPost={shortPost ? newPost : undefined} />
         ) : null}
         <View style={styles.page}>
+          {shortPost && current ? (
+            <TextInput
+              aria-label="Point"
+              value={point}
+              onChangeText={(text) => setPointDraft({ id: current.id, text })}
+              onBlur={savePoint}
+              onSubmitEditing={savePoint}
+              placeholder="What's the one thing this post says?"
+              placeholderTextColor={colors.muted}
+              maxLength={1000}
+              autoFocus={!current.point && !sectionParas.length}
+              style={styles.point}
+            />
+          ) : null}
           {manuscript}
           {liveSelected.length ? (
             <IntentBar
@@ -508,12 +588,40 @@ export default function Workspace() {
         />
       ) : null}
 
+      <Dialog visible={copying !== null} title="Copy to another channel" onClose={() => setCopying(null)}>
+        {channels === null ? null : channels.length ? (
+          channels.map((c) => (
+            <Button
+              key={c.id}
+              label={c.title}
+              onPress={async () => {
+                const from = copying;
+                setCopying(null);
+                if (!from) return;
+                try {
+                  const id = await copyPost(from, c.id);
+                  setToast({ text: `Copied to ${c.title} as a draft.`, action: 'Open', onAction: () => router.push({ pathname: '/project/[id]', params: { id: c.id, section: id } }) });
+                } catch (e) {
+                  setToast({ text: e instanceof Error ? e.message : 'Could not copy the post.' });
+                }
+              }}
+            />
+          ))
+        ) : (
+          <Text style={styles.warn}>You have no other channels. Create one from New project, type Posts.</Text>
+        )}
+      </Dialog>
+
       <SectionDialog
         visible={picker}
         onClose={() => setPicker(false)}
-        sections={sections}
+        sections={listed}
+        labelOf={labelOf}
+        tagOf={tagOf}
         current={current}
         unit={t.sectionLabel}
+        onNewPost={shortPost ? newPost : undefined}
+        onCopyPost={shortPost ? (id) => setCopying(id) : undefined}
         onPick={(id) => {
           pickSection(id);
           clearSelection();
@@ -670,18 +778,27 @@ function IntentBar({ count, blocked, busy, initialIntent, reason, onClear, onRew
 
 function SectionList({
   sections,
+  labelOf,
+  tagOf,
+  heading,
   currentId,
   onPick,
   onManage,
+  onNewPost,
 }: {
   sections: Section[];
+  labelOf: (s: Section) => string;
+  tagOf: (s: Section) => string | null;
+  heading: string;
   currentId: string | null;
   onPick: (id: string) => void;
   onManage: () => void;
+  onNewPost?: () => void;
 }) {
   return (
     <ScrollView style={styles.chapters} contentContainerStyle={{ paddingHorizontal: space.lg, paddingVertical: space.xl, gap: space.xs }}>
-      <Text style={styles.chaptersLabel}>Sections</Text>
+      <Text style={styles.chaptersLabel}>{heading}</Text>
+      {onNewPost ? <Button label="New post" onPress={onNewPost} style={{ marginBottom: space.sm }} /> : null}
       {sections.map((s) => (
         <Pressable
           key={s.id}
@@ -690,8 +807,9 @@ function SectionList({
           onPress={() => onPick(s.id)}
           style={[styles.chapter, s.id === currentId && styles.chapterOn]}>
           <Text style={[styles.chapterText, s.id === currentId && styles.chapterTextOn]} numberOfLines={2}>
-            {s.label}
+            {labelOf(s)}
           </Text>
+          {tagOf(s) ? <Text style={[styles.postTag, s.id === currentId && styles.chapterTextOn]}>{tagOf(s)}</Text> : null}
         </Pressable>
       ))}
       <Button label="Manage" kind="plain" onPress={onManage} />
@@ -703,12 +821,16 @@ type SectionDialogProps = {
   visible: boolean;
   onClose: () => void;
   sections: Section[];
+  labelOf: (s: Section) => string;
+  tagOf: (s: Section) => string | null;
   current: Section | null;
   unit: string;
   onPick: (id: string) => void;
+  onNewPost?: () => void;
+  onCopyPost?: (id: string) => void;
 };
 
-function SectionDialog({ visible, onClose, sections, current, unit, onPick }: SectionDialogProps) {
+function SectionDialog({ visible, onClose, sections, labelOf, tagOf, current, unit, onPick, onNewPost, onCopyPost }: SectionDialogProps) {
   const { addSection, renameSection, deleteSection } = useWorkspace();
   const [mode, setMode] = useState<'list' | 'add' | 'rename' | 'delete'>('list');
   const [label, setLabel] = useState('');
@@ -726,7 +848,7 @@ function SectionDialog({ visible, onClose, sections, current, unit, onPick }: Se
           : mode === 'rename'
             ? `Rename ${unit.toLowerCase()}`
             : mode === 'delete'
-              ? `Delete "${current?.label}"?`
+              ? `Delete "${current ? labelOf(current) : ''}"?`
               : `${unit}s`
       }
       onClose={close}>
@@ -735,24 +857,39 @@ function SectionDialog({ visible, onClose, sections, current, unit, onPick }: Se
           <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: space.xs }}>
             {sections.map((s) => (
               <Pressable key={s.id} accessibilityRole="button" onPress={() => onPick(s.id)} style={[styles.chapter, s.id === current?.id && styles.chapterOn]}>
-                <Text style={[styles.chapterText, s.id === current?.id && styles.chapterTextOn]}>{s.label}</Text>
+                <Text style={[styles.chapterText, s.id === current?.id && styles.chapterTextOn]}>{labelOf(s)}</Text>
+                {tagOf(s) ? <Text style={[styles.postTag, s.id === current?.id && styles.chapterTextOn]}>{tagOf(s)}</Text> : null}
               </Pressable>
             ))}
           </ScrollView>
           <Button
-            label={`Add ${unit.toLowerCase()}`}
+            label={onNewPost ? 'New post' : `Add ${unit.toLowerCase()}`}
             onPress={() => {
+              if (onNewPost) {
+                onNewPost();
+                close();
+                return;
+              }
               setLabel(`${unit} ${sections.length + 1}`);
               setMode('add');
             }}
           />
+          {current && onCopyPost ? (
+            <Button
+              label="Copy to another channel"
+              onPress={() => {
+                onCopyPost(current.id);
+                close();
+              }}
+            />
+          ) : null}
           {current ? (
             <View style={{ flexDirection: 'row', gap: space.sm }}>
               <Button
                 label="Rename"
                 style={{ flex: 1 }}
                 onPress={() => {
-                  setLabel(current.label);
+                  setLabel(current.label === NEW_POST ? labelOf(current) : current.label);
                   setMode('rename');
                 }}
               />
@@ -926,6 +1063,18 @@ const styles = StyleSheet.create({
   badgeQuiet: { backgroundColor: colors.sunk, color: colors.ink2 },
   body: { flex: 1, flexDirection: 'row' },
   page: { flex: 1, maxWidth: 820, width: '100%', alignSelf: 'stretch', marginHorizontal: 'auto' },
+  point: {
+    marginHorizontal: space.xl,
+    marginTop: space.lg,
+    paddingVertical: space.sm,
+    paddingHorizontal: space.md,
+    borderRadius: radius.control,
+    backgroundColor: colors.sunk,
+    fontFamily: fonts.sansMedium,
+    fontSize: 15,
+    color: colors.ink,
+  },
+  postTag: { fontFamily: fonts.sans, fontSize: 12, color: colors.muted, marginTop: 2 },
   panel: { width: 380, borderLeftWidth: 1, borderLeftColor: colors.line, backgroundColor: colors.surface },
   panelTabs: {
     flexDirection: 'row',

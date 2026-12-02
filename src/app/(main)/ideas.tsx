@@ -7,7 +7,7 @@ import { MicButton } from '@/components/mic';
 import { Thinking } from '@/components/thinking';
 import { Button, Chip, Dialog, ErrorBanner, Field, Icon, StateView, icons } from '@/components/ui';
 import { addIdea, deleteIdea, findSpots, listIdeas, updateIdea } from '@/lib/ideas';
-import { listProjects, type ProjectSummary } from '@/lib/projects';
+import { addPost, listProjects, type ProjectSummary } from '@/lib/projects';
 import { supabase } from '@/lib/supabase';
 import { colors, fonts, radius, space } from '@/lib/theme';
 import type { Idea, IdeaKind, IdeaSpot } from '@/lib/types';
@@ -22,9 +22,11 @@ const KINDS: { kind: IdeaKind; label: string }[] = [
   { kind: 'article', label: 'Article' },
 ];
 // Post and Article ideas are a whole new piece: they start a project instead of landing in one.
+// Article ideas start a project. Post ideas become a post in a channel (spec 16).
 const STARTS: Partial<Record<IdeaKind, 'short_post' | 'article'>> = { post: 'short_post', article: 'article' };
 const startProject = (idea: Idea) =>
   router.push({ pathname: '/project/new', params: { type: STARTS[idea.kind ?? 'line'] ?? 'novel', describe: idea.body, idea: idea.id } });
+const actionLabel = (idea: Idea) => (idea.kind === 'post' ? 'Write a post' : idea.kind && STARTS[idea.kind] ? 'Start a project' : 'Find a spot');
 const kindLabel = (k: IdeaKind) => KINDS.find((x) => x.kind === k)?.label ?? k;
 
 type Filter = { type: 'all' } | { type: 'kind'; kind: IdeaKind } | { type: 'project'; id: string | null };
@@ -34,6 +36,7 @@ type Panel =
   | { mode: 'move'; idea: Idea }
   | { mode: 'delete'; idea: Idea }
   | { mode: 'pick'; idea: Idea }
+  | { mode: 'channel'; idea: Idea }
   | { mode: 'spots'; idea: Idea; projectId: string; spots: IdeaSpot[] | null; error?: string };
 
 export default function Ideas() {
@@ -84,6 +87,24 @@ export default function Ideas() {
       const idea = await addIdea(body, k, null);
       setIdeas((xs) => [idea, ...(xs ?? [])]);
     });
+  }
+
+  function act(idea: Idea) {
+    if (idea.kind === 'post') return setPanel({ mode: 'channel', idea });
+    if (idea.kind && STARTS[idea.kind]) return startProject(idea);
+    return idea.project_id ? lookForSpots(idea, idea.project_id) : setPanel({ mode: 'pick', idea });
+  }
+
+  async function writePost(idea: Idea, channelId: string) {
+    setPanel(null);
+    try {
+      const section = await addPost(channelId, idea.body);
+      patch(idea.id, { project_id: channelId });
+      await updateIdea(idea.id, { project_id: channelId });
+      router.push({ pathname: '/project/[id]', params: { id: channelId, section, hook: '1' } });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not add the post.');
+    }
   }
 
   async function lookForSpots(idea: Idea, projectId: string) {
@@ -211,11 +232,9 @@ export default function Ideas() {
             ))}
             {!item.archived ? (
               <Button
-                label={item.kind && STARTS[item.kind] ? 'Start a project' : 'Find a spot'}
+                label={actionLabel(item)}
                 kind="plain"
-                onPress={() =>
-                  item.kind && STARTS[item.kind] ? startProject(item) : item.project_id ? lookForSpots(item, item.project_id) : setPanel({ mode: 'pick', idea: item })
-                }
+                onPress={() => act(item)}
                 style={{ alignSelf: 'flex-start' }}
               />
             ) : null}
@@ -236,11 +255,11 @@ export default function Ideas() {
             {!panel.idea.archived ? (
               panel.idea.kind && STARTS[panel.idea.kind] ? (
                 <Button
-                  label="Start a project"
+                  label={actionLabel(panel.idea)}
                   kind="primary"
                   onPress={() => {
                     setPanel(null);
-                    startProject(panel.idea);
+                    act(panel.idea);
                   }}
                 />
               ) : (
@@ -292,6 +311,23 @@ export default function Ideas() {
               }}
             />
           </>
+        ) : panel?.mode === 'channel' ? (
+          <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: space.xs }}>
+            {projects
+              .filter((p) => p.type === 'short_post')
+              .map((p) => (
+                <Button key={p.id} label={p.title} onPress={() => writePost(panel.idea, p.id)} />
+              ))}
+            <Button
+              label="New channel"
+              kind="primary"
+              onPress={() => {
+                const idea = panel.idea;
+                setPanel(null);
+                startProject(idea);
+              }}
+            />
+          </ScrollView>
         ) : panel?.mode === 'move' || panel?.mode === 'pick' ? (
           <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: space.xs }}>
             {panel.mode === 'move' ? (
@@ -388,6 +424,7 @@ function panelTitle(p: Panel | null) {
     edit: 'Edit idea',
     move: 'Move to project',
     pick: 'Which project?',
+    channel: 'Which channel?',
     delete: 'Delete this idea?',
     spots: 'Where it could go',
   }[p.mode];

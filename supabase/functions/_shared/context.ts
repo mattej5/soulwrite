@@ -25,7 +25,7 @@ const WEAK = 0.3; // below this cosine similarity, nothing counts as close (text
 const PAGE = 1000;
 
 export type Para = { id: string; section_id: string; position: number; kind: string; body: string; version: number };
-type Section = { id: string; label: string; variant_group: string | null; is_default_variant: boolean };
+type Section = { id: string; label: string; variant_group: string | null; is_default_variant: boolean; point?: string | null };
 type Card = { kind: string; subject: string | null; body: string; author_owned: boolean; thread_state: string | null };
 
 const words = (s: string, n: number) => s.split(/\s+/).slice(0, n).join(' ');
@@ -89,7 +89,7 @@ export async function buildContext(
       supabase.from('projects').select('id, type, title, canon_fidelity, interview').eq('id', opts.projectId).single(),
     ),
     fail<Section[]>(
-      supabase.from('sections').select('id, label, variant_group, is_default_variant').eq('project_id', opts.projectId).order('position'),
+      supabase.from('sections').select('id, label, variant_group, is_default_variant, point').eq('project_id', opts.projectId).order('position'),
     ),
     fail<Card[]>(
       supabase.from('bible_cards').select('kind, subject, body, author_owned, thread_state').eq('project_id', opts.projectId).eq('status', 'active'),
@@ -196,6 +196,8 @@ export async function buildContext(
     profile?.notes ? `- Notes: ${profile.notes}` : '',
   ].filter(Boolean).join('\n') || '(no voice rules yet)'}${samples.length ? `\n\n## Samples of the author's writing\n${samples.join('\n\n')}` : ''}`);
   if (project.interview?.description) parts.push(`# The author's description of this project\n${project.interview.description}`);
+  // Channels (spec 16): a post's point is what this post is for.
+  if (section.point) parts.push(`# What this post says (the author's point)\n${section.point}`);
   if (never.length) parts.push(`# Never\n${never.map((c, i) => `${i + 1}. ${c.body}`).join('\n')}`);
   const bible = bibleKinds
     .map(([k, label]) => {

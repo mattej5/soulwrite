@@ -84,10 +84,10 @@ export const templates: Record<ProjectType, Template> = {
   },
   short_post: {
     type: 'short_post',
-    label: 'Short post',
-    description: 'One section, length target, your voice profile',
+    label: 'Posts',
+    description: 'A channel: one account, many short posts',
     sectionLabel: 'Post',
-    singleSection: true,
+    singleSection: false,
     cardKinds: ['style_rule', 'negative_constraint'],
     threads: false,
     lengthTarget: { unit: 'words', default: 150 },
@@ -98,7 +98,6 @@ export const templates: Record<ProjectType, Template> = {
         chips: ['LinkedIn', 'X', 'Threads', 'Other'],
         makesCards: ['style_rule'],
       },
-      { key: 'point', ask: "What's the one thing you want to say?", makesCards: [] },
     ],
   },
 };

@@ -7,6 +7,7 @@ import { Button, Chip, ErrorBanner, Field, IconButton, icons } from '@/component
 import { invokeFunction } from '@/lib/ai';
 import { updateIdea } from '@/lib/ideas';
 import { createProject } from '@/lib/projects';
+import { supabase } from '@/lib/supabase';
 import { templateList, templates, type ProjectType } from '@/lib/templates';
 import { colors, fonts, minTouch, radius, space } from '@/lib/theme';
 
@@ -38,6 +39,10 @@ export default function NewProject() {
     try {
       const id = await createProject(type, title, length);
       if (params.idea) await updateIdea(params.idea, { project_id: id }).catch(() => null);
+      // A new channel (spec 16): the description is its first post's point.
+      if (type === 'short_post' && description.trim() && supabase) {
+        await supabase.from('sections').update({ point: description.trim().slice(0, 1000) }).eq('project_id', id);
+      }
       if (next === 'interview' && description.trim()) {
         setReading(true);
         // Suggested answers only; a failure just means the interview starts empty.
@@ -120,7 +125,7 @@ export default function NewProject() {
         ) : null}
 
         <View style={styles.actions}>
-          <Button label={reading ? 'Reading your description…' : `Start with ${questions} questions`} kind="primary" disabled={!title.trim() || busy} onPress={() => create('interview')} />
+          <Button label={reading ? 'Reading your description…' : `Start with ${questions} question${questions === 1 ? '' : 's'}`} kind="primary" disabled={!title.trim() || busy} onPress={() => create('interview')} />
           <Button label="Skip, just talk it out" disabled={!title.trim() || busy} onPress={() => create('workspace')} />
         </View>
       </ScrollView>
