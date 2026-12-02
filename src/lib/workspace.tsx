@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AppState } from 'react-native';
 
 import { extractBible } from './ai';
 import { supabase } from './supabase';
@@ -191,6 +192,45 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
       live = false;
     };
   }, [projectId, apply]);
+
+  // Live sync: changes from another device or the author's own AI land without a refresh.
+  // Paragraph edits merge row by row; anything else reloads the project once things go quiet.
+  const sectionIds = useRef(new Set<string>());
+  useEffect(() => {
+    sectionIds.current = new Set(sections.map((x) => x.id));
+  }, [sections]);
+  useEffect(() => {
+    if (!supabase) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const soon = () => {
+      clearTimeout(timer);
+      timer = setTimeout(reload, 400);
+    };
+    const byProject = `project_id=eq.${projectId}`;
+    const channel = supabase
+      .channel(`project:${projectId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'paragraphs' }, (e) => {
+        if (e.eventType === 'DELETE') {
+          const id = (e.old as { id?: string }).id;
+          if (id) setParagraphs((ps) => ps.filter((p) => p.id !== id));
+          return;
+        }
+        const row = e.new as Paragraph;
+        if (!sectionIds.current.has(row.section_id)) return;
+        const p: Paragraph = { id: row.id, section_id: row.section_id, position: row.position, kind: row.kind, body: row.body, version: row.version, updated_at: row.updated_at };
+        setParagraphs((ps) => (ps.some((x) => x.id === p.id) ? ps.map((x) => (x.id === p.id ? p : x)) : [...ps, p]));
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'revisions', filter: byProject }, soon)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bible_cards', filter: byProject }, soon)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sections', filter: byProject }, soon)
+      .subscribe();
+    const app = AppState.addEventListener('change', (state) => state === 'active' && reload());
+    return () => {
+      clearTimeout(timer);
+      app.remove();
+      supabase?.removeChannel(channel);
+    };
+  }, [projectId, reload]);
 
   const bySection = useMemo(() => {
     const m = new Map<string, Paragraph[]>();
