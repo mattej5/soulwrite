@@ -1,0 +1,58 @@
+# SoulWrite launch video
+
+Target: 90 seconds, 16:9, 1080p. Shown in class 2026-12-03, followed by a live demo on the iPhone.
+Tone: YC launch video. Fast cuts, big type, one idea per beat, music drops on the product reveal.
+
+## Demo story
+
+**"The Last Inventory of Gull Rock Light"**. A lighthouse keeper on the night before the light is automated counts every object in the tower, and each object pulls up a memory. Three short chapters:
+
+1. *Brass* (the lens, the logbook, the kettle)
+2. *Salt* (her late husband's oilskin, a bottle of ink gone to sludge)
+3. *Dark* (the last lighting, and the one thing she refuses to count)
+
+Why this story: each object is a natural bible card (Character: Maren Tull; Place: Gull Rock; Object: the oilskin; Thread: "what's in the locked drawer"), and the ending turns on a planted thread, which shows continuity.
+
+Images from Gemini web chat: a cover (lighthouse at dusk, painterly), and one header per chapter. Same style prompt for all four so they match.
+
+## Post demo
+
+Channel: "LinkedIn". One post: "I built a writing app that refuses to rewrite your whole story." Shows the hook beat, the length count against the platform cutoff, the banned-words chip, and Copy.
+
+## Beats
+
+| # | Time | Screen | VO (you) | On-screen type |
+|---|---|---|---|---|
+| 1 | 0:00-0:06 | Gemini web chat, new chat. Type: "Hey, remember the story we wrote last week?" | (silence, typing sounds) | none |
+| 2 | 0:06-0:10 | Gemini's real reply (it has no context in a new chat). Zoom on the reply. | "Every AI writer has the same problem." | **It forgot.** |
+| 3 | 0:10-0:20 | Paste a 6-paragraph story. Type: "I love this, but paragraph 3 isn't right. Make her angrier." Gemini returns a full rewrite. Split screen: before/after with changed words highlighted. | "You ask it to fix one paragraph. It rewrites all six." | **You asked for one paragraph.** then **It changed 41 words you liked.** (real count from the diff) |
+| 4 | 0:20-0:24 | Hard cut to black. Music drops. Wordmark writes itself in. | "So we built SoulWrite." | Wordmark |
+| 5 | 0:24-0:36 | SoulWrite, Gull Rock project. Tap ¶7. Type "make her angrier." Proposal card shows only ¶7 with tracked changes. Swipe to keep. | "Pick the paragraph. Say what's wrong. Only that paragraph changes." | **One paragraph. Tracked changes. Your call.** |
+| 6 | 0:36-0:46 | Open the story bible. Scroll cards with Gemini images. Lock "Maren never cries in front of anyone" as Your angle. | "It remembers your characters, your world and your rules. Every chapter, every time." | **It remembers.** |
+| 7 | 0:46-0:54 | Chat: "Does chapter 3 contradict anything?" Continuity note jumps to ¶22. | "And it tells you when you contradict yourself." | **Continuity, built in.** |
+| 8 | 0:54-1:06 | Soul meter at 12%. Edit three AI paragraphs, add two cards. Bar fills to 58% with the flash. Open the breakdown. | "And this is the part I care about. The soul meter shows how much of this is yours. Not the AI's. Yours." | **Prove it's yours.** |
+| 9 | 1:06-1:16 | Channels: LinkedIn post, hook, count, Copy. | "Posts and articles too, in your voice, with your banned words banned." | **Stories. Articles. Posts.** |
+| 10 | 1:16-1:22 | iPhone: refresh mid-chapter, lands on the same paragraph. Swipe up to chat. | "On your phone, right where you left off." | none |
+| 11 | 1:22-1:30 | Wordmark, URL. Music out. | "SoulWrite. Keep your soul in the writing." | **soulwrite-three.vercel.app** |
+
+Beat 3 must show what Gemini actually does. If a take keeps the rest of the story intact, run it again with a fresh chat; if it never drifts, the line changes to match what it did. No faked screens.
+
+## Production
+
+- **Story content**: written by Claude into a real SoulWrite project through the SoulWrite MCP tools (create_project, add_section, propose_insert), then kept, so beat 8 starts with mostly-AI text and a low soul meter.
+- **Images**: Gemini web chat in your Chrome, downloaded to `assets/demo/` (you approve each download).
+- **Screen capture**: Mac web app with `screencapture -v` at 1920x1080 browser size. iPhone footage from the iOS Simulator with `xcrun simctl io booted recordVideo`, framed in a device mockup.
+- **Title cards**: HTML/CSS animations rendered to video with Playwright, so type and motion match the app's fonts (Literata, Inter, Homemade Apple wordmark).
+- **Edit**: ffmpeg (needs `brew install ffmpeg`) assembles cuts, cards, VO and music from an edit list in this folder. Re-renders in about a minute, so changes to timing are cheap.
+- **VO**: you record the 11 lines above as separate takes (phone voice memo is fine, quiet room). I cut them to the beats.
+- **Music**: one 90-second royalty-free track, about 120 BPM, with a clear drop near 0:20. Options below.
+
+## Music
+
+Default: a track from the YouTube Audio Library or Pixabay Music (free, no attribution needed on most tracks; check the track's license line). Search "cinematic tech build up" or "upbeat electronic launch". You pick and download it, I align the drop to beat 4.
+
+## Live demo checklist (after the video)
+
+1. iPhone signed in, Gull Rock project open on chapter 2.
+2. Wi-Fi checked in the room; hotspot as backup.
+3. Show: tap a paragraph, ask for a change, keep it. Then refresh to show the resume.

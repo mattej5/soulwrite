@@ -14,7 +14,7 @@ Slop is the absence of all three: text accepted whole, generic, with no stance b
 
 ## Rules
 
-- **No score.** The app never shows a soul number, grade, percentage or streak. A number invites gaming and turns the interface into a judge.
+- **One number, about acts.** The soul meter (moment 5) is the only number. It counts what the author did (paragraphs written or edited, cards added), never whether the writing is good. No grades or streaks. (Reversed 2026-12-02: the author wants proof the work is theirs.)
 - **Show acts, not verdicts.** Every visual marks something the author did or did not do yet ("kept as it was", "edited by you"). None of them says the writing is good or bad.
 - **The interface never compliments itself or the author.** No "Nice!", no confetti, no "You're on fire". The change in the page is the feedback.
 - **Quiet by default.** Marks are low contrast and never cover text. Reduced motion removes every animation and keeps the static state.
@@ -59,6 +59,13 @@ Specifics have no signal yet. A later version can ask the bible check to flag ge
 ### 4. Keep starts the handover (later)
 
 - After Keep, the swipe or button animation ends with the new text still washed in ochre, so the next natural move is an edit.
+
+### 5. Soul meter (built 2026-12-02)
+
+- A pill in the workspace top bar: "Soul", a 48 px bar, and a percentage. Tapping it opens the breakdown.
+- Score = 70% hand + 30% angle. Hand = (written + edited) / prose paragraphs in the default variants. Angle = active cards that are `author_owned` or `origin = 'author'`, capped at 5.
+- The bar fills over 900 ms. When the number goes up, the fill flashes glow color once. Reduced motion: no fill or flash animation.
+- The breakdown lists paragraphs written, edited, kept as they were, and cards. No praise copy.
 
 ## Branding
 

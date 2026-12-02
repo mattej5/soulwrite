@@ -6,6 +6,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BiblePanel, kindLabel } from '@/components/bible';
 import { ChatPanel } from '@/components/chat';
 import { Manuscript } from '@/components/manuscript';
+import { SoulMeter } from '@/components/soul-meter';
 import { MicButton } from '@/components/mic';
 import { Thinking } from '@/components/thinking';
 import { useAiGate } from '@/lib/ai-gate';
@@ -14,6 +15,7 @@ import { supabase } from '@/lib/supabase';
 import * as Clipboard from 'expo-clipboard';
 
 import { propose } from '@/lib/ai';
+import { loadSpot, saveSpot } from '@/lib/resume';
 import { copyPost, listChannels, loadBannedWords, NEW_POST } from '@/lib/projects';
 import { Button, Chip, Dialog, ErrorBanner, Field, Icon, IconButton, Toast, icons } from '@/components/ui';
 import { templates } from '@/lib/templates';
@@ -60,6 +62,26 @@ export default function Workspace() {
       live = false;
     };
   }, [projectId, shortPost]);
+
+  // After a refresh, a back swipe or a relaunch, open the section and paragraph the author last had on screen.
+  // Links that name a section or paragraph win.
+  const [resumePara, setResumePara] = useState<string | null>(null);
+  const [restored, setRestored] = useState(Boolean(params.section || params.focus));
+  useEffect(() => {
+    if (restored || !projectId) return;
+    let live = true;
+    loadSpot(projectId).then((spot) => {
+      if (!live) return;
+      if (spot) {
+        setSectionId(spot.section);
+        setResumePara(spot.para);
+      }
+      setRestored(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [restored, projectId]);
 
   const clearToast = useCallback(() => setToast(null), []);
   // A continuity note can ask to show a paragraph anywhere; it wins until the author picks a section.
@@ -313,7 +335,7 @@ export default function Workspace() {
     if (p) await setHook(p.id);
   }
 
-  if (loading || !project || !t) return <Skeleton />;
+  if (loading || !project || !t || !restored) return <Skeleton />;
 
   const manuscript = current ? (
     <Manuscript
@@ -325,6 +347,8 @@ export default function Workspace() {
       onToggle={toggle}
       focusRevisionId={focusRev}
       focusParagraphId={focusReq?.id ?? focusPara}
+      resumeParagraphId={current.id === sectionId ? resumePara : null}
+      onTopParagraph={(para) => saveSpot(project.id, { section: current.id, para })}
       drafting={drafting}
       marked={focusReq?.ids}
       markKey={focusReq?.n}
@@ -364,6 +388,7 @@ export default function Workspace() {
             </Pressable>
           ) : null}
         </View>
+        <SoulMeter />
         <IconButton
           icon={icons.history}
           label="History"

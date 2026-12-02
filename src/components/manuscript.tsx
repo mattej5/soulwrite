@@ -11,6 +11,8 @@ import { breakpoints, colors, fonts, radius, space } from '@/lib/theme';
 import type { Paragraph, Revision } from '@/lib/types';
 import { useWorkspace } from '@/lib/workspace';
 
+const VIEWABILITY = { itemVisiblePercentThreshold: 50 };
+
 type Props = {
   sectionId: string;
   // Regular layouts edit on a single click; compact uses double-tap, since a single tap selects for the AI.
@@ -33,6 +35,9 @@ type Props = {
   hook?: { id: string | null; mode: boolean; count: string | null; over: boolean; onWriteOwn: () => void };
   onDecided: (r: Revision, action: 'keep' | 'toss') => void;
   onRedo: (r: Revision) => void;
+  // Scrolled to the top of the screen once, without animation, when the author comes back.
+  resumeParagraphId?: string | null;
+  onTopParagraph?: (id: string) => void;
 };
 
 type Item = { type: 'p'; p: Paragraph } | { type: 'rev'; r: Revision };
@@ -73,7 +78,7 @@ function layout(paragraphs: Paragraph[], revisions: Revision[]): Item[] {
 
 const DOUBLE_TAP_MS = 300;
 
-export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onToggle, focusRevisionId, focusParagraphId, glow, highlight = null, marked, markKey, drafting = null, hook, onDecided, onRedo }: Props) {
+export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onToggle, focusRevisionId, focusParagraphId, glow, highlight = null, marked, markKey, drafting = null, hook, onDecided, onRedo, resumeParagraphId = null, onTopParagraph }: Props) {
   const { bySection, numbers, saveParagraph, insertParagraphs, deleteParagraph, revisions, keepRevision, tossRevision, keptIds } = useWorkspace();
   const paragraphs = useMemo(() => bySection.get(sectionId) ?? [], [bySection, sectionId]);
   const [editing, setEditing] = useState<string | null>(null);
@@ -137,6 +142,24 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
     const index = items.findIndex((it) => it.type === 'p' && it.p.id === focusParagraphId);
     if (index >= 0) list.current?.scrollToIndex({ index, viewPosition: 0.3, animated: true });
   }, [focusParagraphId, items]);
+
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (resumed.current || !resumeParagraphId) return;
+    const index = items.findIndex((it) => it.type === 'p' && it.p.id === resumeParagraphId);
+    if (index < 0) return;
+    resumed.current = true;
+    setTimeout(() => list.current?.scrollToIndex({ index, viewPosition: 0, animated: false }), 50);
+  }, [resumeParagraphId, items]);
+
+  const onTop = useRef(onTopParagraph);
+  useEffect(() => {
+    onTop.current = onTopParagraph;
+  }, [onTopParagraph]);
+  const [viewable] = useState(() => ({ viewableItems }: { viewableItems: { item: Item }[] }) => {
+    const first = viewableItems.find((v) => v.item.type === 'p');
+    if (first && first.item.type === 'p') onTop.current?.(first.item.p.id);
+  });
 
   const [clearedMark, setClearedMark] = useState<number | undefined>(undefined);
   const markedIds = markKey !== undefined && markKey !== clearedMark ? new Set(marked ?? []) : null;
@@ -204,6 +227,8 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
       contentContainerStyle={[styles.list, compact && styles.listCompact]}
       keyboardShouldPersistTaps="handled"
       initialNumToRender={30}
+      onViewableItemsChanged={viewable}
+      viewabilityConfig={VIEWABILITY}
       ListHeaderComponent={
         drafting && drafting.after === null ? (
           <InkLines label={drafting.label} />
