@@ -44,6 +44,7 @@ const Output = z.object({
   new_section: z.object({ label: z.string().max(200) }),
   save_idea: z.object({ body: z.string().max(4000) }),
   hook_options: z.array(z.string().max(1000)).max(3),
+  answer_options: z.array(z.string().max(200)).max(4),
 });
 
 const str = (description: string) => ({ type: 'string', description });
@@ -110,12 +111,26 @@ const OUTPUT_SCHEMA = {
       additionalProperties: false,
     },
     hook_options: { type: 'array', items: { type: 'string' }, description: 'Hook beat only: exactly 3 hook options. Otherwise empty.' },
+    answer_options: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'When the reply asks the author a question: 3 or 4 short answers they can tap, first person, specific, max 12 words each. Otherwise empty.',
+    },
   },
-  required: ['reply', 'range_suggestion', 'make_proposal', 'proposal', 'brief', 'card_suggestions', 'new_section', 'save_idea', 'hook_options'],
+  required: ['reply', 'range_suggestion', 'make_proposal', 'proposal', 'brief', 'card_suggestions', 'new_section', 'save_idea', 'hook_options', 'answer_options'],
   additionalProperties: false,
 };
 
-const task = (kinds: string[], sectionEmpty: boolean) => `# Task
+// A post starts with questions, not a draft: each answer is something only the author knows.
+const postInterview = `Short post, starting from zero: interview the author before drafting, like a sharp editor.
+- Fill the brief in this order: angle (the one thing the post says, in their words), specific (a number, a scene, a line someone said, a mistake), who (who it's for and what they should do or feel), what_changes (what the author believes now that they didn't before).
+- One question per reply, built on the last answer: push on vague answers ("everyone", "a lot", "it was great") until you get the concrete thing.
+- Every question comes with answer_options: 3 or 4 likely answers drawn from the bible, ideas and chat, written as the author would say them, different from each other. The author can tap one or type their own.
+- Stop asking when the brief is full, or after 4 questions. Then draft the post: hook first paragraph, short paragraphs, no hashtags unless the Style cards ask for them.
+
+`;
+
+const task = (kinds: string[], sectionEmpty: boolean, post: boolean) => `# Task
 Answer the author's message in conversation, as a collaborator who has read everything above.
 Keep the reply short: a few sentences, or a short list when they ask for options. Refer to paragraphs by their ¶ number.
 
@@ -123,8 +138,8 @@ Rewrites: if the author asks for changed prose, set make_proposal and draft it. 
 
 Vague feedback ("not digging how this scene ends") with nothing marked (target): don't draft. Put the paragraphs you think they mean in range_suggestion with a short reason, and ask what they want instead.
 
-${sectionEmpty ? 'This section is empty: the author is starting it from zero. Ignore drafts of it earlier in the chat; they were deleted.\n\n' : ''}New prose from scratch (a new scene, ${sectionEmpty ? 'this empty section, ' : ''}a first draft): first fill the brief from the bible, the interview and the chat so far.
-- If any part of the brief is missing and the author has not said to just draft, do not draft. Ask about one missing part, one question, in the reply. Never send a form.
+${sectionEmpty ? 'This section is empty: the author is starting it from zero. Ignore drafts of it earlier in the chat; they were deleted.\n\n' : ''}${post && sectionEmpty ? postInterview : ''}New prose from scratch (a new scene, ${sectionEmpty ? 'this empty section, ' : ''}a first draft): first fill the brief from the bible, the interview and the chat so far.
+- If any part of the brief is missing and the author has not said to just draft, do not draft. Ask about one missing part, one question, in the reply, with answer_options. Never send a form.
 - When the brief is complete (or the author says "just draft it"), say so in one line and draft. Place it with at_start for an empty section or the start, or insert_after for a spot. There is no length limit: write what the scene needs.
 - If you drafted with gaps because the author said to, list the gaps in the continuity note.
 
@@ -133,6 +148,7 @@ New section: only when the author asks for a new chapter or section, give its la
 Ideas: only when the author asks to save something as an idea, put it in save_idea in their words.
 What you read: when "Passages that match the author's message" are given, answer from them and name the ¶ you read. If that block says nothing close was found and the message needs specific passages, ask which paragraphs to include and suggest selecting them; don't guess.
 Truth about what happened: proposals, card suggestions and new sections wait for the author's decision, so never say you added, created or changed them. Say you drafted a proposal, suggested a card, or offered the section. Only a saved idea is done.
+Answer options: whenever the reply asks the author a question, give 3 or 4 tappable answers in answer_options. Leave it empty when you ask nothing.
 Return JSON matching the schema.`;
 
 const hookTask = (hook: string | null, body: string, platform: string | null, cutoff: number | null) => `# Task: the hook
@@ -145,6 +161,7 @@ Body: ${body ? `\n${body}` : '(none yet)'}
 - The three differ in angle (for example the scene, the claim, the mistake), not in wording.
 - No formulas: no "You won't believe", no numbered-list bait, no question the post never answers. No em dashes.
 - The reply names the three angles in one line. Never rate or praise a hook.
+- If you ask for the specific instead, give 3 or 4 tappable answers in answer_options.
 - Leave make_proposal false and every other field empty.
 Return JSON matching the schema.`;
 
@@ -177,7 +194,7 @@ export default {
       const body = prose.filter((p) => p.id !== hook_id).map((p) => p.body).join('\n\n');
       const out = await generate(db, {
         system: built.system,
-        prompt: `${built.context}\n\n# Author's message\n${message}\n\n${mode === 'hook' ? hookTask(hook, body, platform ?? null, cutoff ?? null) : task(kinds, sectionEmpty)}`,
+        prompt: `${built.context}\n\n# Author's message\n${message}\n\n${mode === 'hook' ? hookTask(hook, body, platform ?? null, cutoff ?? null) : task(kinds, sectionEmpty, built.project.type === 'short_post')}`,
         schema: OUTPUT_SCHEMA,
         validate: Output,
       });
@@ -270,6 +287,8 @@ export default {
       if (new_section) meta.new_section = new_section;
       if (idea) meta.idea_id = idea.id;
       if (hook_options.length) meta.hook_options = hook_options;
+      const answer_options = hook_options.length ? [] : out.answer_options.map((a) => a.trim()).filter(Boolean).slice(0, 4);
+      if (answer_options.length) meta.answer_options = answer_options;
 
       // Saved only after a good reply, so a failed call leaves no half-finished exchange.
       const now = Date.now();
@@ -282,7 +301,7 @@ export default {
         .select('*');
       if (error) throw new Error(error.message);
 
-      return Response.json({ messages: rows, revision, range_suggestion, cards, new_section, idea, hook_options });
+      return Response.json({ messages: rows, revision, range_suggestion, cards, new_section, idea, hook_options, answer_options });
     } catch (e) {
       if (e instanceof AiError) return Response.json({ error: e.code }, { status: e.status });
       console.error('chat', e);

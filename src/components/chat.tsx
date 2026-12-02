@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 
-import { Icon, icons } from '@/components/ui';
+import { Chip, Icon, icons } from '@/components/ui';
 import { MicButton } from '@/components/mic';
 import { Thinking } from '@/components/thinking';
 import { deleteIdea } from '@/lib/ideas';
@@ -89,7 +89,8 @@ export function ChatPanel({ projectId, sectionId, autoFocus, initial, selectedId
   const over = draft.trim().length - MAX_MESSAGE;
   const sendable = Boolean(draft.trim()) && over <= 0;
 
-  async function send(text?: string) {
+  // A tapped answer stays in the beat it answers (the hook beat asks for its specific too).
+  async function send(text?: string, sameBeat = false) {
     const message = (text ?? draft).trim();
     if (!message || message.length > MAX_MESSAGE || pending || blocked) return;
     setPending(message);
@@ -101,7 +102,7 @@ export function ChatPanel({ projectId, sectionId, autoFocus, initial, selectedId
         section_id: sectionId,
         message,
         selected_ids: selectedIds.length ? selectedIds : undefined,
-        ...(hook && !text ? { mode: 'hook' as const, hook_id: hook.id, platform: hook.platform, cutoff: hook.cutoff } : {}),
+        ...(hook && (!text || sameBeat) ? { mode: 'hook' as const, hook_id: hook.id, platform: hook.platform, cutoff: hook.cutoff } : {}),
       });
       setMessages((m) => [...(m ?? []), ...added]);
       if (cards.length) mergeCards(cards);
@@ -233,6 +234,13 @@ export function ChatPanel({ projectId, sectionId, autoFocus, initial, selectedId
                   )}
                 </View>
               ) : null}
+              {Array.isArray(item.meta.answer_options) && item.meta.answer_options.length && index === shown.length - 1 && !pending ? (
+                <View style={styles.answers}>
+                  {(item.meta.answer_options as string[]).map((a) => (
+                    <Chip key={a} label={a} onPress={() => send(a, true)} />
+                  ))}
+                </View>
+              ) : null}
               {Array.isArray(item.meta.selected_ids) && item.meta.selected_ids.length ? (
                 <Text style={[styles.meta, styles.userMeta]}>
                   {item.meta.selected_ids.length === 1 ? 'About 1 selected paragraph' : `About ${item.meta.selected_ids.length} selected paragraphs`}
@@ -352,6 +360,7 @@ const styles = StyleSheet.create({
   briefRow: { fontFamily: fonts.sans, fontSize: 13, lineHeight: 19, color: colors.ink2, marginTop: 2 },
   offer: { marginTop: space.sm, gap: space.sm, padding: space.sm, borderRadius: radius.control, backgroundColor: colors.glowBg },
   offerText: { fontFamily: fonts.sansMedium, fontSize: 14, color: colors.ink },
+  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md },
   offerButton: { minHeight: 36, paddingHorizontal: space.md, justifyContent: 'center', borderRadius: radius.chip, borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: colors.surface },
   offerYes: { backgroundColor: colors.ink, borderColor: colors.ink },
   offerButtonText: { fontFamily: fonts.sansMedium, fontSize: 14, color: colors.ink },
