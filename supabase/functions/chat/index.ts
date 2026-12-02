@@ -160,9 +160,12 @@ export default {
     const db = ctx.supabase;
 
     try {
-      const mentions = [...message.matchAll(/¶\s*(\d{1,5})(?:\s*[-–]\s*¶?\s*(\d{1,5}))?/g)].flatMap((m) => {
+      // "¶6", "¶6-9", "p. 207 to 313", "paragraphs 40 through 52".
+      const mentions = [
+        ...message.matchAll(/(?:¶|\bpp?\.|\bparagraphs?\b|\bparas?\b)\s*(\d{1,5})(?:\s*(?:[-–]|to|through|thru)\s*(?:¶|pp?\.)?\s*(\d{1,5}))?/gi),
+      ].flatMap((m) => {
         const a = Number(m[1]);
-        const b = m[2] ? Math.min(Number(m[2]), a + 19) : a;
+        const b = m[2] ? Math.min(Math.max(Number(m[2]), a), a + 149) : a;
         return Array.from({ length: Math.max(1, b - a + 1) }, (_, i) => a + i);
       });
       const built = await buildContext(db, { projectId: project_id, sectionId: section_id, targetIds: selected_ids, mentions, query: message });
@@ -187,20 +190,28 @@ export default {
       }
       const hook_options = mode === 'hook' ? out.hook_options.map((h) => h.trim()).filter(Boolean).slice(0, 3) : [];
 
-      // A proposal is kept only if its range is real prose in this section.
+      // A proposal is kept only if its range is real prose in one section: this one, or the one the named paragraphs are in.
       let revision = null;
       let brief = null;
       const proposed = out.proposal.proposed.map((b) => ({ body: b.body.trim() })).filter((b) => b.body);
       if (out.make_proposal && proposed.length) {
         const p = out.proposal;
-        const range = spanRange(built.inSection, p.range_ids);
-        const after = built.inSection.find((x) => x.id === p.insert_after)?.id ?? null;
+        let home = built.inSection;
+        let homeId = section_id;
+        let range = spanRange(home, p.range_ids);
+        const elsewhere = range.length ? null : built.paras.find((x) => x.id === p.range_ids[0]);
+        if (elsewhere) {
+          homeId = elsewhere.section_id;
+          home = built.paras.filter((x) => x.section_id === homeId).sort((a, b) => a.position - b.position);
+          range = spanRange(home, p.range_ids);
+        }
+        const after = home.find((x) => x.id === p.insert_after)?.id ?? null;
         const atStart = !range.length && !after && (p.at_start || sectionEmpty);
         if ((range.length || after || atStart) && range.every((x) => x.kind === 'prose')) {
-          const check = await bibleCheck(db, built, range, proposed, after);
+          const check = await bibleCheck(db, { ...built, inSection: home }, range, proposed, after);
           revision = await saveRevision(db, {
             projectId: project_id,
-            sectionId: section_id,
+            sectionId: homeId,
             source: 'chat',
             intent: p.intent.trim() || message.slice(0, 200),
             range,
@@ -208,7 +219,7 @@ export default {
             proposed,
             continuityNote: p.continuity_note,
             check,
-            section: built.inSection,
+            section: home,
           });
           // A from-scratch draft keeps the brief it was built from (spec 12).
           if (!range.length && Object.values(out.brief).some((v) => v.trim())) brief = out.brief;

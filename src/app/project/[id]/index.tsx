@@ -60,6 +60,8 @@ export default function Workspace() {
 
   const clearToast = useCallback(() => setToast(null), []);
   // A continuity note can ask to show a paragraph anywhere; it wins until the author picks a section.
+  // Swiping up on the chat handle opens the sheet, like tapping it.
+  const peekStart = useRef(0);
   const [handledFocus, setHandledFocus] = useState(0);
   const pickSection = (id: string) => {
     setSectionId(id);
@@ -372,7 +374,15 @@ export default function Workspace() {
       </KeyboardAvoidingView>
 
       {!regular && current && !liveSelected.length ? (
-        <View style={styles.peek}>
+        <View
+          style={styles.peek}
+          onStartShouldSetResponder={() => true}
+          onResponderGrant={(e) => {
+            peekStart.current = e.nativeEvent.pageY;
+          }}
+          onResponderRelease={(e) => {
+            if (peekStart.current - e.nativeEvent.pageY > 24) setChatOpen(true);
+          }}>
           <View style={styles.handle} />
           <Pressable accessibilityRole="button" accessibilityLabel="Talk it out" onPress={() => setChatOpen(true)} style={styles.talkBar}>
             <Text style={styles.talkText}>Talk it out…</Text>

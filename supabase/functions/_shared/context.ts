@@ -20,6 +20,7 @@ const SAMPLES_TOTAL_WORDS = 1800;
 const WINDOW_MAX = 30;
 const TAIL = 4; // the end of the current section, kept for flow when retrieval picks the rest
 const RETRIEVE = 12;
+const NAMED_MAX = 150; // paragraphs the author names by number in other sections
 const WEAK = 0.3; // below this cosine similarity, nothing counts as close (text-embedding-3-small; tuned in testing)
 const PAGE = 1000;
 
@@ -129,9 +130,14 @@ export async function buildContext(
     window = inSection.slice(-20);
   }
 
+  // Paragraphs the author named by number that sit in other sections: read them as asked.
+  const named = paras
+    .filter((p) => p.kind === 'prose' && p.section_id !== opts.sectionId && mentioned.has(numbers.get(p.id) ?? -1))
+    .slice(0, NAMED_MAX);
+
   // Retrieval (spec 13): the passages nearest the message, from anywhere, plus their neighbours for flow.
   let retrieval: { weak: boolean; block: string } | null = null;
-  if (!idx.length && opts.query) {
+  if (!idx.length && !named.length && opts.query) {
     try {
       await refreshProject(supabase, opts.projectId);
       const [vec] = await embedTexts(supabase, [opts.query]);
@@ -213,11 +219,19 @@ export async function buildContext(
             .join('\n\n')
         : '(this section is empty)'),
   );
+  if (named.length) {
+    const label = new Map(sections.map((x) => [x.id, x.label]));
+    parts.push(
+      `# Paragraphs the author named (from other sections)\n${named
+        .map((p) => `[¶${numbers.get(p.id) ?? '-'} id=${p.id} · ${label.get(p.section_id) ?? ''}] ${p.body}`)
+        .join('\n\n')}`,
+    );
+  }
   if (retrieval) parts.push(retrieval.block);
   if (chat.length) {
     parts.push(`# Recent chat\n${chat.reverse().map((m) => `${m.role === 'user' ? 'Author' : 'You'}: ${m.body}`).join('\n')}`);
   }
 
   const system = `${ROLE}\n\nHard rules:\n${HARD_RULES.map((r) => `- ${r}`).join('\n')}`;
-  return { system, context: parts.join('\n\n'), project, section, sections, numbers, inSection, banned: profile?.banned_words ?? [], retrieval };
+  return { system, context: parts.join('\n\n'), project, section, sections, numbers, inSection, paras, banned: profile?.banned_words ?? [], retrieval };
 }
