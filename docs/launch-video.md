@@ -17,7 +17,7 @@ Images from Gemini web chat: a cover (lighthouse at dusk, painterly), and one he
 
 ## Post demo
 
-Channel: "LinkedIn". One post: "I built a writing app that refuses to rewrite your whole story." Shows the hook beat, the length count against the platform cutoff, the banned-words chip, and Copy.
+Channel: "LinkedIn". The post starts empty. Chat interviews the author one question at a time, each with 3 or 4 answers to tap (chat function `answer_options`), then drafts the post as a proposal. After Keep, the hook beat offers three hooks to tap. Expected post: "I built a writing app that refuses to rewrite your whole story." 
 
 ## Beats
 
@@ -30,10 +30,10 @@ Channel: "LinkedIn". One post: "I built a writing app that refuses to rewrite yo
 | 5 | 0:24-0:36 | SoulWrite, Gull Rock project. Tap ¶7. Type "make her angrier." Proposal card shows only ¶7 with tracked changes. Swipe to keep. | "Pick the paragraph. Say what's wrong. Only that paragraph changes." | **One paragraph. Tracked changes. Your call.** |
 | 6 | 0:36-0:46 | Open the story bible. Scroll cards with Gemini images. Lock "Maren never cries in front of anyone" as Your angle. | "It remembers your characters, your world and your rules. Every chapter, every time." | **It remembers.** |
 | 7 | 0:46-0:54 | Chat: "Does chapter 3 contradict anything?" Continuity note jumps to ¶22. | "And it tells you when you contradict yourself." | **Continuity, built in.** |
-| 8 | 0:54-1:06 | Soul meter at 12%. Edit three AI paragraphs, add two cards. Bar fills to 58% with the flash. Open the breakdown. | "And this is the part I care about. The soul meter shows how much of this is yours. Not the AI's. Yours." | **Prove it's yours.** |
-| 9 | 1:06-1:16 | Channels: LinkedIn post, hook, count, Copy. | "Posts and articles too, in your voice, with your banned words banned." | **Stories. Articles. Posts.** |
-| 10 | 1:16-1:22 | iPhone: refresh mid-chapter, lands on the same paragraph. Swipe up to chat. | "On your phone, right where you left off." | none |
-| 11 | 1:22-1:30 | Wordmark, URL. Music out. | "SoulWrite. Keep your soul in the writing." | **soulwrite-three.vercel.app** |
+| 8 | 0:54-1:06 | The flame next to the title is empty (0%: every paragraph is AI, kept as it was). Rewrite ¶7 by hand, add two cards of your own. The flame fills from the base and flickers. Open it: the big flame and the counts. | "And this is the part I care about. This flame is how much of this story is yours. Not the AI's. Yours." | **Prove it's yours.** |
+| 9 | 1:06-1:18 | LinkedIn channel, New post. Type "post about launching SoulWrite." The agent asks one question with four answers to tap. Tap one. It pushes for a specific, with four more. Tap one. It drafts the post as a proposal. Keep. Hook options appear; tap one. | "Posts work the same way. It doesn't write for you. It interviews you, one tap at a time, until the post has something only you could say." | **It asks. You answer. It's yours.** |
+| 10 | 1:18-1:24 | iPhone: refresh mid-chapter, lands on the same paragraph. Swipe up to chat. | "On your phone, right where you left off." | none |
+| 11 | 1:24-1:30 | Wordmark, URL. Music out. | "SoulWrite. Keep your soul in the writing." | **soulwrite-three.vercel.app** |
 
 Beat 3 must show what Gemini actually does. If a take keeps the rest of the story intact, run it again with a fresh chat; if it never drifts, the line changes to match what it did. No faked screens.
 
