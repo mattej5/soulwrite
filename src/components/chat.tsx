@@ -15,6 +15,8 @@ type Props = {
   projectId: string;
   sectionId: string;
   autoFocus?: boolean;
+  // Text started in the phone chat bar: prefilled, or sent as soon as the sheet opens.
+  initial?: { text: string; send: boolean };
   selectedIds: string[];
   onRevision: (r: Revision) => void;
   onRangeSuggestion: (s: RangeSuggestion, message: string) => void;
@@ -29,10 +31,11 @@ type Props = {
 // Matches the chat function's limit (supabase/functions/chat/index.ts).
 const MAX_MESSAGE = 20000;
 
-export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevision, onRangeSuggestion, onShowRevision, onOpenBible, onSectionAdded, onNotice, hook }: Props) {
+export function ChatPanel({ projectId, sectionId, autoFocus, initial, selectedIds, onRevision, onRangeSuggestion, onShowRevision, onOpenBible, onSectionAdded, onNotice, hook }: Props) {
   const { revisions, mergeCards, addSection } = useWorkspace();
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(initial && !initial.send ? initial.text : '');
+  const sentInitial = useRef(false);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const gate = useAiGate();
@@ -58,6 +61,12 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
       live = false;
     };
   }, [projectId]);
+
+  useEffect(() => {
+    if (!initial?.send || sentInitial.current || messages === null) return;
+    sentInitial.current = true;
+    send(initial.text);
+  });
 
   const over = draft.trim().length - MAX_MESSAGE;
   const sendable = Boolean(draft.trim()) && over <= 0;
@@ -236,6 +245,7 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
         <Text style={styles.over}>{over.toLocaleString()} characters over the {MAX_MESSAGE.toLocaleString()} limit.</Text>
       ) : null}
       <View style={styles.inputRow}>
+        <View style={styles.card}>
         <TextInput
           ref={input}
           aria-label="Message"
@@ -247,7 +257,7 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
           multiline
           rows={Platform.OS === 'web' ? 1 : undefined}
           autoFocus={autoFocus}
-          style={[styles.input, { maxHeight: maxInput }, draft.includes('\n') || draft.length > 60 ? { borderRadius: radius.card } : null]}
+          style={[styles.input, { maxHeight: maxInput }]}
           onKeyPress={(e) => {
             const ev = e.nativeEvent as { key: string; shiftKey?: boolean };
             if (Platform.OS === 'web' && ev.key === 'Enter' && !ev.shiftKey) {
@@ -256,6 +266,9 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
             }
           }}
         />
+        <View style={styles.cardRow}>
+        {selectedIds.length ? <Text style={styles.reading}>{selectedIds.length} selected</Text> : null}
+        <View style={{ flex: 1 }} />
         <MicButton value={draft} onChange={setDraft} disabled={Boolean(pending) || blocked} />
         <Pressable
           accessibilityRole="button"
@@ -266,6 +279,8 @@ export function ChatPanel({ projectId, sectionId, autoFocus, selectedIds, onRevi
           style={({ pressed }) => [styles.send, (!sendable || Boolean(pending) || blocked) && styles.sendOff, pressed && { opacity: 0.8 }]}>
           <Icon name={icons.send} size={20} color={colors.paper} />
         </Pressable>
+        </View>
+        </View>
       </View>
     </View>
   );
@@ -348,31 +363,40 @@ const styles = StyleSheet.create({
     paddingVertical: space.sm,
   },
   over: { fontFamily: fonts.sans, fontSize: 13, color: colors.deleteFg, paddingHorizontal: space.lg, paddingTop: space.sm },
-  inputRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    paddingBottom: space.lg,
-    borderTopWidth: 1,
-    borderTopColor: colors.line,
+  inputRow: { paddingHorizontal: space.md, paddingTop: space.sm, paddingBottom: space.md },
+  card: {
+    gap: space.xs,
+    paddingTop: space.sm,
+    paddingBottom: space.sm,
+    paddingHorizontal: space.sm,
+    borderRadius: 26,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
+    boxShadow: '0 4px 18px rgba(30,26,21,0.10)',
   },
   input: {
-    flex: 1,
     minHeight: minTouch,
-    borderWidth: 1,
-    borderColor: colors.lineStrong,
-    borderRadius: 22,
-    paddingHorizontal: space.lg,
-    paddingTop: 11,
-    paddingBottom: 11,
+    paddingHorizontal: space.md,
+    paddingTop: 10,
+    paddingBottom: 6,
     fontFamily: fonts.sans,
-    fontSize: 16,
-    lineHeight: 22,
+    fontSize: 17,
+    lineHeight: 23,
     color: colors.ink,
-    backgroundColor: colors.paper,
+    outlineStyle: 'none',
+  } as object,
+  cardRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  reading: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 13,
+    color: colors.ink2,
+    backgroundColor: colors.sunk,
+    paddingHorizontal: space.md,
+    paddingVertical: 7,
+    borderRadius: radius.chip,
+    overflow: 'hidden',
   },
-  send: { width: minTouch, height: minTouch, borderRadius: 22, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
+  send: { width: minTouch, height: minTouch, borderRadius: minTouch / 2, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
   sendOff: { opacity: 0.35 },
 });

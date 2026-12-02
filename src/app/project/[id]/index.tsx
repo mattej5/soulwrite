@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BiblePanel, kindLabel } from '@/components/bible';
 import { ChatPanel } from '@/components/chat';
@@ -60,8 +60,17 @@ export default function Workspace() {
 
   const clearToast = useCallback(() => setToast(null), []);
   // A continuity note can ask to show a paragraph anywhere; it wins until the author picks a section.
-  // Swiping up on the chat handle opens the sheet, like tapping it.
+  // Swiping up on the chat bar opens the sheet, like tapping it.
   const peekStart = useRef(0);
+  const insets = useSafeAreaInsets();
+  // The phone chat bar keeps its own draft; send opens the sheet and sends it there.
+  const [barDraft, setBarDraft] = useState('');
+  const [chatStart, setChatStart] = useState<{ text: string; send: boolean } | undefined>(undefined);
+  const openChat = (send: boolean) => {
+    setChatStart(barDraft.trim() ? { text: barDraft.trim(), send } : undefined);
+    setBarDraft('');
+    setChatOpen(true);
+  };
   const [handledFocus, setHandledFocus] = useState(0);
   const pickSection = (id: string) => {
     setSectionId(id);
@@ -375,18 +384,36 @@ export default function Workspace() {
 
       {!regular && current && !liveSelected.length ? (
         <View
-          style={styles.peek}
+          style={[styles.peek, { paddingBottom: Math.max(insets.bottom, space.md) }]}
           onStartShouldSetResponder={() => true}
           onResponderGrant={(e) => {
             peekStart.current = e.nativeEvent.pageY;
           }}
           onResponderRelease={(e) => {
-            if (peekStart.current - e.nativeEvent.pageY > 24) setChatOpen(true);
+            if (peekStart.current - e.nativeEvent.pageY > 24) openChat(false);
           }}>
-          <View style={styles.handle} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Talk it out" onPress={() => setChatOpen(true)} style={styles.talkBar}>
-            <Text style={styles.talkText}>Talk it out…</Text>
-          </Pressable>
+          <View style={styles.composer}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Talk it out" onPress={() => openChat(false)} style={styles.talkBar}>
+              <Text style={[styles.talkText, barDraft ? { color: colors.ink } : null]} numberOfLines={2}>
+                {barDraft || 'Talk it out…'}
+              </Text>
+            </Pressable>
+            <View style={styles.composerRow}>
+              <Text style={styles.composerWhere} numberOfLines={1}>
+                {current.label}
+              </Text>
+              <MicButton value={barDraft} onChange={setBarDraft} />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Send"
+                accessibilityState={{ disabled: !barDraft.trim() }}
+                disabled={!barDraft.trim()}
+                onPress={() => openChat(true)}
+                style={[styles.composerSend, !barDraft.trim() && { opacity: 0.35 }]}>
+                <Icon name={icons.send} size={20} color={colors.paper} />
+              </Pressable>
+            </View>
+          </View>
         </View>
       ) : null}
 
@@ -406,7 +433,7 @@ export default function Workspace() {
             <Button label="Done" kind="plain" onPress={() => setChatOpen(false)} />
           </View>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-            {current ? <ChatPanel projectId={project.id} sectionId={current.id} autoFocus selectedIds={span.map((p) => p.id)} onRevision={arrived} onRangeSuggestion={suggested} onShowRevision={showRevision}
+            {current ? <ChatPanel projectId={project.id} sectionId={current.id} autoFocus={!chatStart?.send} initial={chatStart} selectedIds={span.map((p) => p.id)} onRevision={arrived} onRangeSuggestion={suggested} onShowRevision={showRevision}
                 onOpenBible={openBible}
                 onSectionAdded={(id) => {
                   pickSection(id);
@@ -893,29 +920,34 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.line,
   },
-  peek: {
+  peek: { paddingTop: space.sm, paddingHorizontal: space.md, backgroundColor: colors.paper },
+  composer: {
     gap: space.sm,
-    paddingTop: space.sm,
-    paddingHorizontal: space.lg,
-    paddingBottom: space.lg,
-    backgroundColor: colors.surface,
-    borderTopWidth: 1,
-    borderTopColor: colors.line,
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
-    boxShadow: '0 -6px 18px rgba(30,26,21,0.06)',
-  },
-  handle: { alignSelf: 'center', width: 36, height: 5, borderRadius: 3, backgroundColor: colors.lineStrong },
-  talkBar: {
-    minHeight: minTouch,
-    justifyContent: 'center',
-    paddingHorizontal: space.lg,
-    borderRadius: 22,
+    paddingTop: space.md,
+    paddingBottom: space.sm,
+    paddingHorizontal: space.sm,
+    borderRadius: 26,
     borderWidth: 1,
-    borderColor: colors.lineStrong,
-    backgroundColor: colors.paper,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
+    boxShadow: '0 4px 18px rgba(30,26,21,0.10)',
   },
-  talkText: { fontFamily: fonts.sans, fontSize: 16, color: colors.muted },
+  talkBar: { minHeight: 28, justifyContent: 'center', paddingHorizontal: space.md },
+  talkText: { fontFamily: fonts.sans, fontSize: 17, color: colors.muted },
+  composerRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  composerWhere: {
+    flexShrink: 1,
+    marginRight: 'auto',
+    fontFamily: fonts.sansMedium,
+    fontSize: 13,
+    color: colors.ink2,
+    backgroundColor: colors.sunk,
+    paddingHorizontal: space.md,
+    paddingVertical: 7,
+    borderRadius: radius.chip,
+    overflow: 'hidden',
+  },
+  composerSend: { width: minTouch, height: minTouch, borderRadius: minTouch / 2, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
   sheetBar: {
     flexDirection: 'row',
     alignItems: 'center',
