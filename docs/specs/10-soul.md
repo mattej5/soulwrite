@@ -62,9 +62,9 @@ Specifics have no signal yet. A later version can ask the bible check to flag ge
 
 ### 5. Soul meter (built 2026-12-02)
 
-- A pill in the workspace top bar: "Soul", a 48 px bar, and a percentage. Tapping it opens the breakdown.
+- A pill in the workspace top bar: a flame that fills from its base to its tip, and a percentage ("Soul" label on wide screens). Tapping it opens the breakdown.
 - Score = 70% hand + 30% angle. Hand = (written + edited) / prose paragraphs in the default variants. Angle = active cards that are `author_owned` or `origin = 'author'`, capped at 5.
-- The bar fills over 900 ms. When the number goes up, the fill flashes glow color once. Reduced motion: no fill or flash animation.
+- The flame fills over 1100 ms. When the number goes up, it flickers once (scale 1.18, then settles). Reduced motion: no fill or flash animation.
 - The breakdown lists paragraphs written, edited, kept as they were, and cards. No praise copy.
 
 ## Branding
