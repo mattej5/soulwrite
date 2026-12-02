@@ -279,6 +279,11 @@ export default function Workspace() {
             </Pressable>
           ) : null}
         </View>
+        <IconButton
+          icon={icons.history}
+          label="History"
+          onPress={() => router.push(`/project/${project.id}/history${current ? `?section=${current.id}` : ''}`)}
+        />
         {!regular ? (
           <Pressable
             accessibilityRole="button"

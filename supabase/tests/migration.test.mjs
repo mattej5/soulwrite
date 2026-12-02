@@ -197,5 +197,68 @@ ok((await one(A, 'select ai_tokens(25) r')).r === true, 'ai_tokens accepts an ac
 const after = await one(A, `select calls, input_tokens::int i from ai_usage where day = (now() at time zone 'utc')::date`);
 ok(after.calls === 2 && after.i === 125, 'ai_tokens adds tokens without counting a call');
 
+// Checkpoints (spec 14)
+{
+  const cp = (await one(A, `insert into projects (type, title) values ('novel', 'Checkpoints') returning id`)).id;
+  const s1 = (await one(A, `insert into sections (project_id, position, label) values ($1, 1, 'Ch 1') returning id`, [cp])).id;
+  const s2 = (await one(A, `insert into sections (project_id, position, label) values ($1, 2, 'Ch 2') returning id`, [cp])).id;
+  const pa = [];
+  for (let i = 1; i <= 3; i++) pa.push((await one(A, `insert into paragraphs (section_id, position, body) values ($1, $2, $3) returning id`, [s1, i * 1024, 'one ' + i])).id);
+  const pb = (await one(A, `insert into paragraphs (section_id, position, body) values ($1, 1024, 'two 1') returning id`, [s2])).id;
+  const card = (await one(A, `insert into bible_cards (project_id, kind, body, origin) values ($1, 'world_fact', 'the bridge stands', 'author') returning id`, [cp])).id;
+  ok((await one(A, `select count(*)::int c from checkpoints where project_id = $1 and reason = 'day'`, [cp])).c === 1, 'first edit of the day takes one Day checkpoint');
+  let adminErr = null;
+  try { await db.exec(`reset role; set request.jwt.claim.sub = ''; insert into paragraphs (section_id, position, body) values ('${s2}', 77, 'admin write')`); } catch (e) { adminErr = e.message; }
+  ok(!adminErr, 'writes with no signed-in user skip the Day checkpoint: ' + (adminErr ?? 'ok'));
+  await db.exec(`delete from paragraphs where body = 'admin write'`);
+
+  const mark = (await one(A, `select create_checkpoint($1, 'Before the rewrite') id`, [cp])).id;
+  ok((await one(A, `select words from checkpoints where id = $1`, [mark])).words === 8, 'checkpoint counts words');
+  ok((await as(B, `select * from checkpoints`)).rows.length === 0, 'RLS: B cannot read A checkpoints');
+  let bErr = null;
+  try { await as(B, `select restore_checkpoint($1)`, [mark]); } catch (e) { bErr = e.message; }
+  ok(Boolean(bErr), 'RLS: B cannot restore A checkpoint');
+
+  await as(A, `update paragraphs set body = 'changed' where id = $1`, [pa[0]]);
+  await as(A, `delete from paragraphs where id = $1`, [pa[1]]);
+  await as(A, `insert into paragraphs (section_id, position, body) values ($1, 9999, 'extra')`, [s1]);
+  await as(A, `update paragraphs set body = 'two changed' where id = $1`, [pb]);
+  const s3 = (await one(A, `insert into sections (project_id, position, label) values ($1, 3, 'Ch 3') returning id`, [cp])).id;
+  await as(A, `update bible_cards set body = 'the bridge burned' where id = $1`, [card]);
+
+  // One chapter: Ch 1 only; Ch 2, Ch 3 and the bible stay.
+  await as(A, `select restore_checkpoint($1, $2)`, [mark, s1]);
+  const ch1 = (await as(A, `select id, body from paragraphs where section_id = $1 order by position`, [s1])).rows;
+  ok(ch1.map((r) => r.body).join(',') === 'one 1,one 2,one 3' && ch1[1].id === pa[1], 'chapter restore: text, order and old ids');
+  ok((await one(A, `select body from paragraphs where id = $1`, [pb])).body === 'two changed', 'chapter restore leaves other chapters');
+  ok((await one(A, `select body from bible_cards where id = $1`, [card])).body === 'the bridge burned', 'chapter restore leaves the bible');
+  ok((await one(A, `select count(*)::int c from checkpoints where project_id = $1 and reason = 'restore'`, [cp])).c === 1, 'restore saves a Before restoring checkpoint');
+
+  // Whole project.
+  await as(A, `select restore_checkpoint($1)`, [mark]);
+  ok((await one(A, `select body from paragraphs where id = $1`, [pb])).body === 'two 1', 'project restore: other chapters');
+  ok(!(await one(A, `select 1 x from sections where id = $1`, [s3])), 'project restore removes sections added since');
+  ok((await one(A, `select body from bible_cards where id = $1`, [card])).body === 'the bridge stands', 'project restore: bible');
+
+  // A deleted chapter comes back at its old position.
+  await as(A, `delete from sections where id = $1`, [s1]);
+  await as(A, `select restore_checkpoint($1, $2)`, [mark, s1]);
+  const back = await one(A, `select position, (select count(*)::int from paragraphs where section_id = $1) n from sections where id = $1`, [s1]);
+  ok(back?.position === 1 && back.n === 3, 'deleted chapter is restored at its old position');
+
+  // Retention: 30 auto checkpoints; manual ones stay.
+  for (let i = 0; i < 32; i++) await as(A, `select create_checkpoint($1, 'auto ' || $2, 'auto', 'proposal')`, [cp, String(i)]);
+  ok((await one(A, `select count(*)::int c from checkpoints where project_id = $1 and kind = 'auto'`, [cp])).c === 30, 'keeps the newest 30 auto checkpoints');
+  ok((await one(A, `select count(*)::int c from checkpoints where id = $1`, [mark])).c === 1, 'manual checkpoints are kept');
+
+  // A large kept proposal takes a checkpoint first.
+  const big = [];
+  for (let i = 1; i <= 5; i++) big.push((await one(A, `insert into paragraphs (section_id, position, body) values ($1, $2, $3) returning id`, [s2, 5000 + i, 'big ' + i])).id);
+  const vers = Object.fromEntries(big.map((id) => [id, 1]));
+  const rev = (await one(A, `insert into revisions (project_id, section_id, source, intent, range_ids, base_versions, proposed) values ($1, $2, 'mcp', 'tighten the fight', $3, $4, '[{"body":"short"}]') returning id`, [cp, s2, big, vers])).id;
+  ok((await one(A, `select keep_revision($1) r`, [rev])).r.ok === true, 'keep still works through the wrapper');
+  ok((await one(A, `select count(*)::int c from checkpoints where revision_id = $1 and label = 'Before: tighten the fight'`, [rev])).c === 1, 'large proposal takes a checkpoint');
+}
+
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

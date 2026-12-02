@@ -5,7 +5,7 @@ The database already records every change: `paragraph_history` holds each edit, 
 1. **Changes:** a timeline of one chapter's edits, with a word diff and Restore.
 2. **Checkpoints:** a named copy of the whole project (every chapter and the bible) that the author can compare with now and restore.
 
-Status: spec, written 2026-12-01. Checkpoints are project-wide (decided 2026-12-01).
+Status: built 2026-12-01 (migrations 0012, 0013; `src/app/project/[id]/history.tsx`). Checkpoints are project-wide (decided 2026-12-01).
 
 Not in this spec: alternate chapters and published editions (spec 09). An edition is a snapshot for readers; a checkpoint is a snapshot for the author. They can share the snapshot format later.
 
@@ -57,7 +57,7 @@ create index on checkpoints (project_id, created_at desc);
 
 - **Before a large proposal is kept:** the proposal rewrites or deletes 5 or more paragraphs. Label: "Before: <intent>". Small proposals already have Undo.
 - **Before a restore:** "Before restoring <label>".
-- **First edit of the day:** the first author edit or kept proposal on a calendar day (author's time zone). Label: "Start of Dec 1".
+- **First edit of the day:** the first author edit or kept proposal on a UTC day. Label: "Start of Dec 1". Writes with no signed-in user (admin SQL, service jobs) skip it (0013).
 
 ## Screens
 
@@ -93,7 +93,7 @@ Opened from the project menu (the ⋯ in the workspace top bar) as "History". Tw
 
 ## AI
 
-- Chat can save a checkpoint (spec 12 action `checkpoint`, with a label). It can't restore one; the chat card links to History.
+- The MCP (spec 15) has `save_checkpoint`. No tool restores one; restore stays with the author in History. The built-in chat has no checkpoint action yet.
 - Before a chat action that rewrites 5 or more paragraphs, the same auto rule applies.
 
 ## Copy
@@ -114,3 +114,10 @@ Opened from the project menu (the ⋯ in the workspace top bar) as "History". Tw
 1. Should a whole-project restore also restore the bible? Default: yes, because a rewrite often adds cards that only make sense with the new text. Chapter restore never touches the bible.
 2. Should the Day checkpoint also be taken when the author only reads? Default: no. Only an edit or a kept proposal takes it.
 3. Should the bulk import (a pasted manuscript) take a checkpoint right after it finishes, labelled "Imported"? Default: yes.
+
+## Build notes (2026-12-01)
+
+- Open questions taken at their defaults: a whole-project restore restores the bible; the Day checkpoint needs an edit.
+- Not built: the "Imported" checkpoint (there is no import flow yet) and the paragraph-menu History link (paragraphs have no menu yet). History opens from a clock button in the workspace top bar.
+- The large-proposal checkpoint lives in `keep_revision`, which now wraps the original as `keep_revision_apply`, so the app and the MCP both get it.
+- Restore groups in Changes are matched by time: edits within 10 seconds after a "Before restoring" checkpoint.

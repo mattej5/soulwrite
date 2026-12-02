@@ -33,7 +33,7 @@ Write:
 - `propose_insert(section_id, after_paragraph_id | null, paragraphs[], intent)`: new paragraphs at a spot. Null means the start of the section.
 - `keep_proposal`, `toss_proposal`, `undo_proposal`: the same functions the app calls.
 - `suggest_cards(project_id, cards[])`: pending cards the author adds or dismisses in the bible.
-- `add_section(project_id, label)`, `save_idea(body, kind?, project_id?)`, `create_project(type, title)`.
+- `add_section(project_id, label)`, `save_idea(body, kind?, project_id?)`, `create_project(type, title)`, `save_checkpoint(project_id, label)` (spec 14; restore stays in the app).
 
 Instructions sent with the server tell the client the house rules: no em dashes, the author's banned words, locked cards are not to be contradicted, and the author decides what is kept.
 

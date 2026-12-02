@@ -378,6 +378,17 @@ function register(server: McpServer, db: SupabaseClient) {
   );
 
   tool(
+    'save_checkpoint',
+    'Save a named checkpoint of the whole project (every chapter and the bible). Restoring one is done by the author in SoulWrite.',
+    z.object({ project_id: z.string().uuid(), label: z.string().trim().min(1).max(120) }),
+    async ({ project_id, label }) => {
+      const { data, error } = await db.rpc('create_checkpoint', { p_project: project_id, p_label: label });
+      if (error) return fail(error.message);
+      return text({ checkpoint_id: data });
+    },
+  );
+
+  tool(
     'create_project',
     'Create a project with its first section.',
     z.object({ type: z.enum(PROJECT_TYPES), title: z.string().trim().min(1).max(200) }),
