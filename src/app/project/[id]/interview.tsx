@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { kindLabel } from '@/components/bible';
 import { MicButton } from '@/components/mic';
+import { Thinking } from '@/components/thinking';
 import { useAiGate } from '@/lib/ai-gate';
 import { platformFromAnswer } from '@/lib/platforms';
 import { Button, ErrorBanner, IconButton, StateView, icons } from '@/components/ui';
@@ -147,7 +148,7 @@ export default function Interview() {
                   <View style={[styles.bubble, styles.user]}>
                     <Text style={[styles.text, { color: colors.paper }]}>{pending}</Text>
                   </View>
-                  <ActivityIndicator color={colors.ink} style={{ alignSelf: 'flex-start' }} />
+                  <Thinking label="Reading your answer…" style={{ alignSelf: 'flex-start' }} />
                 </>
               ) : null}
             </View>

@@ -3,6 +3,7 @@ import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, Text, Tex
 
 import { Icon, icons } from '@/components/ui';
 import { MicButton } from '@/components/mic';
+import { Thinking } from '@/components/thinking';
 import { deleteIdea } from '@/lib/ideas';
 import { supabase } from '@/lib/supabase';
 import { useWorkspace } from '@/lib/workspace';
@@ -28,11 +29,28 @@ type Props = {
   hook?: { id: string | null; platform: string | null; cutoff: number | null; canDraftBody: boolean; onPick: (text: string) => void };
 };
 
+// What the request covers, said plainly: the selection, the ¶ the message names, or a search of the story.
+function readingLabel(message: string, selectedIds: string[], numbers: Map<string, number>, hook: boolean) {
+  if (hook) return 'Working on the hook…';
+  const span = (nums: number[]) => {
+    const lo = Math.min(...nums);
+    const hi = Math.max(...nums);
+    return lo === hi ? `¶${lo}` : `¶${lo}–${hi}`;
+  };
+  const picked = selectedIds.map((id) => numbers.get(id)).filter((x): x is number => x !== undefined);
+  if (picked.length) return `Reading ${span(picked)}…`;
+  const named = [...message.matchAll(/(?:¶|\bpp?\.|\bparagraphs?\b|\bparas?\b)\s*(\d{1,5})(?:\s*(?:[-–]|to|through|thru)\s*(?:¶|pp?\.)?\s*(\d{1,5}))?/gi)].flatMap((m) =>
+    m[2] ? [Number(m[1]), Number(m[2])] : [Number(m[1])],
+  );
+  if (named.length) return `Reading ${span(named)}…`;
+  return 'Reading the story…';
+}
+
 // Matches the chat function's limit (supabase/functions/chat/index.ts).
 const MAX_MESSAGE = 20000;
 
 export function ChatPanel({ projectId, sectionId, autoFocus, initial, selectedIds, onRevision, onRangeSuggestion, onShowRevision, onOpenBible, onSectionAdded, onNotice, hook }: Props) {
-  const { revisions, mergeCards, addSection } = useWorkspace();
+  const { revisions, mergeCards, addSection, numbers } = useWorkspace();
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [draft, setDraft] = useState(initial && !initial.send ? initial.text : '');
   const sentInitial = useRef(false);
@@ -138,9 +156,8 @@ export function ChatPanel({ projectId, sectionId, autoFocus, initial, selectedId
           onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
           ListFooterComponent={
             pending ? (
-              <View style={[styles.bubble, styles.assistant, styles.thinkingBubble]} accessibilityLiveRegion="polite">
-                <ActivityIndicator size="small" color={colors.muted} />
-                <Text style={styles.thinking}>Thinking…</Text>
+              <View style={[styles.bubble, styles.assistant, styles.thinkingBubble]}>
+                <Thinking label={readingLabel(pending, selectedIds, numbers, Boolean(hook))} />
               </View>
             ) : undefined
           }

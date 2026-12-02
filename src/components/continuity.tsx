@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { InkLoop } from '@/components/thinking';
 import { Button } from '@/components/ui';
 import { invokeFunction } from '@/lib/ai';
 import { useAiGate } from '@/lib/ai-gate';
@@ -107,7 +108,7 @@ export function ContinuityPanel({ sectionId, onShown }: { sectionId: string; onS
         disabled={Boolean(progress) || !gate.ok}
         onPress={review}
       />
-      {progress ? <ActivityIndicator color={colors.ink} style={{ alignSelf: 'flex-start' }} /> : null}
+      {progress ? <InkLoop /> : null}
       {gate.reason ? <Text style={styles.meta}>{gate.reason}</Text> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
       {notes === null ? null : !notes.length && !progress ? <Text style={styles.meta}>No open notes for {label}.</Text> : null}

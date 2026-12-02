@@ -1,5 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+
+import { InkLines } from '@/components/thinking';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
@@ -22,6 +24,8 @@ type Props = {
   glow: boolean;
   // Short post checks: hits of this pattern (one capture group) are marked in the text.
   highlight?: RegExp | null;
+  // A draft being written: ink lines after this paragraph (null: at the start).
+  drafting?: { after: string | null; label: string } | null;
   // Paragraphs a continuity note points at. They stay marked until the author taps the manuscript.
   marked?: string[];
   markKey?: number;
@@ -69,7 +73,7 @@ function layout(paragraphs: Paragraph[], revisions: Revision[]): Item[] {
 
 const DOUBLE_TAP_MS = 300;
 
-export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onToggle, focusRevisionId, focusParagraphId, glow, highlight = null, marked, markKey, hook, onDecided, onRedo }: Props) {
+export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onToggle, focusRevisionId, focusParagraphId, glow, highlight = null, marked, markKey, drafting = null, hook, onDecided, onRedo }: Props) {
   const { bySection, numbers, saveParagraph, insertParagraphs, deleteParagraph, revisions, keepRevision, tossRevision, keptIds } = useWorkspace();
   const paragraphs = useMemo(() => bySection.get(sectionId) ?? [], [bySection, sectionId]);
   const [editing, setEditing] = useState<string | null>(null);
@@ -201,7 +205,9 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
       keyboardShouldPersistTaps="handled"
       initialNumToRender={30}
       ListHeaderComponent={
-        hook?.mode && !(hook.id && byId.has(hook.id)) ? (
+        drafting && drafting.after === null ? (
+          <InkLines label={drafting.label} />
+        ) : hook?.mode && !(hook.id && byId.has(hook.id)) ? (
           <View style={styles.noHook}>
             <Text style={styles.hookLabel}>Hook</Text>
             <Text style={styles.noHookText}>No hook yet. Pick one from chat, or write your own.</Text>
@@ -297,6 +303,7 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
             )}
             </View>
           </View>
+          {drafting && drafting.after === item.id ? <InkLines label={drafting.label} /> : null}
           </View>
         );
       }}

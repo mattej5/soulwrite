@@ -1,12 +1,13 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BiblePanel, kindLabel } from '@/components/bible';
 import { ChatPanel } from '@/components/chat';
 import { Manuscript } from '@/components/manuscript';
 import { MicButton } from '@/components/mic';
+import { Thinking } from '@/components/thinking';
 import { useAiGate } from '@/lib/ai-gate';
 import { platforms } from '@/lib/platforms';
 import { supabase } from '@/lib/supabase';
@@ -41,6 +42,8 @@ export default function Workspace() {
   // Set when the agent picked the range (vague feedback); cleared with the selection.
   const [suggestion, setSuggestion] = useState<{ reason: string; intent: string; key: string } | null>(null);
   const [writing, setWriting] = useState(false);
+  // Where the draft being written will land, for the ink lines in the manuscript.
+  const [drafting, setDrafting] = useState<{ after: string | null; label: string } | null>(null);
   const [banned, setBanned] = useState<string[]>([]);
   const [check, setCheck] = useState<'dash' | 'banned' | null>(null);
   const [hookMode, setHookMode] = useState(false);
@@ -151,6 +154,17 @@ export default function Workspace() {
   ) {
     if (!project || !current || writing) return;
     setWriting(true);
+    const nums = rangeIds.map((id) => ws.numbers.get(id)).filter((x): x is number => x !== undefined);
+    const after = rangeIds[rangeIds.length - 1] ?? insertAfter ?? null;
+    const at = insertAfter ? ws.numbers.get(insertAfter) : undefined;
+    setDrafting({
+      after,
+      label: nums.length
+        ? `Writing ¶${Math.min(...nums)}${nums.length > 1 ? `–${Math.max(...nums)}` : ''}…`
+        : at
+          ? `Writing after ¶${at}…`
+          : 'Writing…',
+    });
     try {
       const r = await propose({ project_id: project.id, section_id: current.id, range_ids: rangeIds, insert_after: insertAfter, intent, source, idea_id: ideaId });
       if (replaces) await ws.tossRevision(replaces.id);
@@ -159,6 +173,7 @@ export default function Workspace() {
       setToast({ text: e instanceof Error ? e.message : 'Could not write the proposal.' });
     } finally {
       setWriting(false);
+      setDrafting(null);
     }
   }
   useEffect(() => {
@@ -252,6 +267,7 @@ export default function Workspace() {
       onToggle={toggle}
       focusRevisionId={focusRev}
       focusParagraphId={focusReq?.id ?? focusPara}
+      drafting={drafting}
       marked={focusReq?.ids}
       markKey={focusReq?.n}
       highlight={highlight}
@@ -447,9 +463,8 @@ export default function Workspace() {
       </Modal>
 
       {writing && !liveSelected.length ? (
-        <View style={styles.writing} accessibilityLiveRegion="polite">
-          <ActivityIndicator size="small" color={colors.paper} />
-          <Text style={styles.writingText}>Writing a proposal…</Text>
+        <View style={styles.writing}>
+          <Thinking label={drafting?.label ?? 'Writing…'} color={colors.glowRing} textStyle={styles.writingText} />
         </View>
       ) : null}
 

@@ -1,9 +1,10 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { MicButton } from '@/components/mic';
+import { Thinking } from '@/components/thinking';
 import { Button, Chip, Dialog, ErrorBanner, Field, Icon, StateView, icons } from '@/components/ui';
 import { addIdea, deleteIdea, findSpots, listIdeas, updateIdea } from '@/lib/ideas';
 import { listProjects, type ProjectSummary } from '@/lib/projects';
@@ -348,8 +349,7 @@ export default function Ideas() {
             </Text>
             {panel.spots === null ? (
               <View style={styles.row}>
-                <ActivityIndicator color={colors.ink} />
-                <Text style={styles.meta}>Reading {projectTitle(panel.projectId) ?? 'the project'}…</Text>
+                <Thinking label={`Reading ${projectTitle(panel.projectId) ?? 'the project'}…`} />
               </View>
             ) : panel.error ? (
               <Text style={styles.warn}>{panel.error}</Text>
