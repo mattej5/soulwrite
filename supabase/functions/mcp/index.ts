@@ -368,12 +368,32 @@ function register(server: McpServer, db: SupabaseClient) {
   );
 
   tool(
-    'save_idea',
-    "Save an idea to the author's Ideas list. kind is optional; post and article are ideas for a whole new piece.",
+    'add_idea',
+    "Add an idea to the author's Ideas list: a line, hook, scene, twist or image to place later, or a post or article to start as a new project. kind and project_id are optional.",
     z.object({ body: z.string().trim().min(1).max(4000), kind: z.enum(IDEA_KINDS).optional(), project_id: z.string().uuid().optional() }),
     async ({ body, kind, project_id }) => {
       const idea = await rows<{ id: string }>(db.from('ideas').insert({ body, kind: kind ?? null, project_id: project_id ?? null }).select('id').single());
       return text({ idea_id: idea.id });
+    },
+  );
+
+  tool(
+    'update_idea',
+    'Edit an idea: its text, kind, project (null for no project), or archive it. Only the fields given change.',
+    z.object({
+      idea_id: z.string().uuid(),
+      body: z.string().trim().min(1).max(4000).optional(),
+      kind: z.enum(IDEA_KINDS).nullable().optional(),
+      project_id: z.string().uuid().nullable().optional(),
+      archived: z.boolean().optional(),
+    }),
+    async ({ idea_id, ...patch }) => {
+      const changes = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+      if (!Object.keys(changes).length) return fail('Nothing to change.');
+      const idea = await rows<Record<string, unknown> | null>(
+        db.from('ideas').update(changes).eq('id', idea_id).select('id, body, kind, project_id, archived').maybeSingle(),
+      );
+      return idea ? text(idea) : fail('No idea with that id.');
     },
   );
 
