@@ -36,7 +36,7 @@ async function fail<T>(q: PromiseLike<{ data: T | null; error: { message: string
 }
 
 // Same numbering as src/lib/workspace.tsx displayNumbers: prose only, project-wide, variants share a start.
-function numberParagraphs(sections: Section[], paras: Para[]) {
+export function numberParagraphs(sections: Section[], paras: Para[]) {
   const bySection = new Map<string, Para[]>();
   for (const p of paras) bySection.set(p.section_id, [...(bySection.get(p.section_id) ?? []), p]);
   const numbers = new Map<string, number>();
@@ -61,7 +61,7 @@ function numberParagraphs(sections: Section[], paras: Para[]) {
   return numbers;
 }
 
-async function allParagraphs(supabase: SupabaseClient, sectionIds: string[]) {
+export async function allParagraphs(supabase: SupabaseClient, sectionIds: string[]) {
   const rows: Para[] = [];
   for (let from = 0; ; from += PAGE) {
     const data = await fail<Para[]>(

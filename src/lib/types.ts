@@ -68,7 +68,7 @@ export type Revision = {
   id: string;
   project_id: string;
   section_id: string;
-  source: 'chat' | 'anchor' | 'vague' | 'interview';
+  source: 'chat' | 'anchor' | 'vague' | 'interview' | 'mcp';
   intent: string | null;
   range_ids: string[];
   insert_after: string | null;

@@ -1,3 +1,4 @@
+import * as Clipboard from 'expo-clipboard';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -6,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '@/components/ui';
 import { aiStatus } from '@/lib/ai';
 import { signOut, useAuth } from '@/lib/auth';
+import { listGrants, mcpUrl, revokeGrant, type Grant } from '@/lib/oauth';
 import { colors, fonts, radius, space } from '@/lib/theme';
 
 type Ai = { access: boolean; limit: number; calls: number };
@@ -13,13 +15,23 @@ type Ai = { access: boolean; limit: number; calls: number };
 export default function Account() {
   const { session, preview } = useAuth();
   const [ai, setAi] = useState<Ai | 'error' | null>(null);
+  const [grants, setGrants] = useState<Grant[] | 'error' | null>(null);
+  const [copied, setCopied] = useState(false);
   useFocusEffect(
     useCallback(() => {
       aiStatus()
         .then(setAi)
         .catch(() => setAi('error'));
+      listGrants()
+        .then(setGrants)
+        .catch(() => setGrants('error'));
     }, []),
   );
+
+  async function remove(g: Grant) {
+    setGrants((gs) => (Array.isArray(gs) ? gs.filter((x) => x.client.id !== g.client.id) : gs));
+    await revokeGrant(g.client.id).catch(() => listGrants().then(setGrants));
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
@@ -72,6 +84,39 @@ export default function Account() {
           </View>
         </View>
 
+        {session ? (
+          <View style={styles.group}>
+            <Text style={styles.groupLabel}>Your own AI</Text>
+            <View style={styles.card}>
+              <Text style={styles.meta}>Add this server URL as a custom connector in ChatGPT, Claude, Gemini or Cursor. It asks you to approve it here.</Text>
+              <View style={styles.row}>
+                <Text style={[styles.value, styles.url]} selectable numberOfLines={1}>
+                  {mcpUrl()}
+                </Text>
+                <Button
+                  label={copied ? 'Copied' : 'Copy'}
+                  onPress={() => Clipboard.setStringAsync(mcpUrl()).then(() => setCopied(true))}
+                />
+              </View>
+              {grants === 'error' ? (
+                <Text style={styles.meta}>Could not load connected apps.</Text>
+              ) : grants === null ? null : grants.length ? (
+                grants.map((g) => (
+                  <View key={g.client.id} style={styles.row}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.value}>{g.client.name || 'AI app'}</Text>
+                      <Text style={styles.meta}>Connected {new Date(g.granted_at).toLocaleDateString()}</Text>
+                    </View>
+                    <Button label="Remove" kind="danger" onPress={() => remove(g)} />
+                  </View>
+                ))
+              ) : (
+                <Text style={styles.meta}>No apps connected.</Text>
+              )}
+            </View>
+          </View>
+        ) : null}
+
         {session ? <Button label="Sign out" onPress={signOut} /> : null}
       </ScrollView>
     </SafeAreaView>
@@ -108,6 +153,7 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
   value: { fontFamily: fonts.sansMedium, fontSize: 16, color: colors.ink },
+  url: { flex: 1, fontFamily: fonts.sans, fontSize: 14 },
   meta: { fontFamily: fonts.sans, fontSize: 14, lineHeight: 20, color: colors.muted },
   badge: {
     fontFamily: fonts.sansBold,

@@ -44,6 +44,7 @@ function RootStack() {
         <Stack.Screen name="sign-in" />
       </Stack.Protected>
       <Stack.Screen name="auth/callback" />
+      <Stack.Screen name="oauth/consent" />
     </Stack>
   );
 }

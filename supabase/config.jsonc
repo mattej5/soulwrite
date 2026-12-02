@@ -496,6 +496,12 @@
     }
   },
   "functions": {
+    "mcp": {
+      "enabled": true,
+      "verify_jwt": false,
+      "import_map": "./functions/mcp/deno.json",
+      "entrypoint": "./functions/mcp/index.ts"
+    },
     "chat": {
       "enabled": true,
       "verify_jwt": false,

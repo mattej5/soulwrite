@@ -112,12 +112,14 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
     onDecided(r, action);
   }
 
+  // Proposals from the author's own AI (spec 15) say so.
   const label = (r: Revision) => {
+    const from = r.source === 'mcp' ? 'Your AI · ' : '';
     const nums = r.range_ids.map((id) => numbers.get(id)).filter((n): n is number => n !== undefined);
-    if (!nums.length) return r.insert_after && numbers.has(r.insert_after) ? `After ¶${numbers.get(r.insert_after)}` : '';
+    if (!nums.length) return from + (r.insert_after && numbers.has(r.insert_after) ? `After ¶${numbers.get(r.insert_after)}` : 'New text');
     const lo = Math.min(...nums);
     const hi = Math.max(...nums);
-    return lo === hi ? `¶${lo}` : `¶${lo}–${hi}`;
+    return from + (lo === hi ? `¶${lo}` : `¶${lo}–${hi}`);
   };
 
   useEffect(() => {

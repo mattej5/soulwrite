@@ -1,0 +1,401 @@
+import '@supabase/functions-js/edge-runtime.d.ts';
+import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
+import { pipeline } from '@supabase/middleware';
+import { withOAuthProtectedResource, withSupabase } from '@supabase/server';
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@^2';
+import { z } from 'npm:zod@^4.3.6';
+
+import { allParagraphs, numberParagraphs, type Para } from '../_shared/context.ts';
+import { MAX_RANGE, saveRevision, spanRange } from '../_shared/proposal.ts';
+import { scan } from '../_shared/scan.ts';
+
+// docs/specs/15-mcp.md: the author's own AI acts as the author. Every query runs under RLS.
+// Nothing here calls SoulWrite's model; the outside AI writes the text.
+
+const INSTRUCTIONS = `SoulWrite is the author's writing workspace. You act for the author.
+- Read before you write: read_section for the passage, get_bible for canon, get_voice for how the author writes.
+- Paragraphs are numbered ¶1, ¶2... across the whole project. Refer to them that way. Ids are for tool calls only.
+- Writing goes in as a proposal (propose_rewrite, propose_insert). The author keeps or tosses it. Use keep_proposal only when the author tells you to keep it.
+- Never use em dashes. Never use the author's banned words (get_voice). Never contradict a locked card ("your angle") or a canon rule.
+- Write in the author's voice, not yours. Short, concrete, specific.`;
+
+const CARD_KINDS = ['premise', 'character', 'canon_rule', 'style_rule', 'negative_constraint', 'world_fact', 'thread'] as const;
+const IDEA_KINDS = ['line', 'hook', 'scene', 'twist', 'image', 'post', 'article'] as const;
+const PROJECT_TYPES = ['novel', 'article', 'script', 'short_post'] as const;
+const SECTION_LABEL: Record<(typeof PROJECT_TYPES)[number], string> = { novel: 'Chapter 1', article: 'Section 1', script: 'Segment 1', short_post: 'Post' };
+
+const text = (value: unknown) => ({ content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] });
+const fail = (message: string) => ({ content: [{ type: 'text' as const, text: message }], isError: true });
+
+async function rows<T>(q: PromiseLike<{ data: T | null; error: { message: string } | null }>): Promise<T> {
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  return data as T;
+}
+
+type Section = { id: string; label: string; position: number; variant_group: string | null; is_default_variant: boolean };
+
+async function loadProject(db: SupabaseClient, projectId: string) {
+  const sections = await rows<Section[]>(
+    db.from('sections').select('id, label, position, variant_group, is_default_variant').eq('project_id', projectId).order('position'),
+  );
+  const paras = sections.length ? await allParagraphs(db, sections.map((s) => s.id)) : [];
+  const numbers = numberParagraphs(sections, paras);
+  const bySection = new Map<string, Para[]>();
+  for (const p of paras) bySection.set(p.section_id, [...(bySection.get(p.section_id) ?? []), p]);
+  for (const list of bySection.values()) list.sort((a, b) => a.position - b.position);
+  return { sections, numbers, bySection };
+}
+
+async function projectOfSection(db: SupabaseClient, sectionId: string) {
+  const s = await rows<{ project_id: string } | null>(db.from('sections').select('project_id').eq('id', sectionId).maybeSingle());
+  if (!s) throw new Error('No section with that id in your projects.');
+  return s.project_id;
+}
+
+async function banned(db: SupabaseClient) {
+  const v = await rows<{ banned_words: string[] } | null>(db.from('voice_profiles').select('banned_words').is('project_id', null).maybeSingle());
+  return v?.banned_words ?? [];
+}
+
+const line = (p: Para, n: number | undefined) => (p.kind === 'prose' ? `¶${n ?? '?'} [${p.id}] ${p.body}` : `(${p.kind}) [${p.id}] ${p.body}`);
+
+function register(server: McpServer, db: SupabaseClient) {
+  const tool = <S extends z.ZodType>(
+    name: string,
+    description: string,
+    inputSchema: S,
+    run: (args: z.infer<S>) => Promise<ReturnType<typeof text>>,
+    readOnly = false,
+  ) =>
+    server.registerTool(name, { description, inputSchema, annotations: { readOnlyHint: readOnly } }, async (args: z.infer<S>) => {
+      try {
+        return await run(args);
+      } catch (e) {
+        return fail(e instanceof Error ? e.message : 'Something went wrong.');
+      }
+    });
+
+  // ---- Read ----------------------------------------------------------------
+
+  tool('list_projects', "List the author's projects, newest first.", z.object({}), async () => {
+    const projects = await rows<{ id: string; title: string; type: string; updated_at: string }[]>(
+      db.from('projects').select('id, title, type, updated_at').order('updated_at', { ascending: false }),
+    );
+    const pending = await rows<{ project_id: string }[]>(db.from('revisions').select('project_id').eq('status', 'pending'));
+    return text(projects.map((p) => ({ ...p, pending_proposals: pending.filter((r) => r.project_id === p.id).length })));
+  }, true);
+
+  tool(
+    'get_project',
+    'A project: its sections with paragraph ranges, the interview answers, and its length target.',
+    z.object({ project_id: z.string().uuid() }),
+    async ({ project_id }) => {
+      const project = await rows<Record<string, unknown> | null>(
+        db.from('projects').select('id, title, type, canon_fidelity, length_target, length_unit, interview').eq('id', project_id).maybeSingle(),
+      );
+      if (!project) return fail('No project with that id.');
+      const { sections, numbers, bySection } = await loadProject(db, project_id);
+      return text({
+        ...project,
+        sections: sections.map((s) => {
+          const nums = (bySection.get(s.id) ?? []).map((p) => numbers.get(p.id)).filter((n): n is number => n !== undefined);
+          return {
+            id: s.id,
+            label: s.label,
+            variant_group: s.variant_group,
+            paragraphs: nums.length ? `¶${Math.min(...nums)}–¶${Math.max(...nums)}` : 'empty',
+          };
+        }),
+      });
+    },
+    true,
+  );
+
+  tool(
+    'read_section',
+    'The paragraphs of a section, numbered, with ids. Give from and to (¶ numbers) to read part of it.',
+    z.object({ section_id: z.string().uuid(), from: z.number().int().optional(), to: z.number().int().optional() }),
+    async ({ section_id, from, to }) => {
+      const projectId = await projectOfSection(db, section_id);
+      const { sections, numbers, bySection } = await loadProject(db, projectId);
+      const label = sections.find((s) => s.id === section_id)?.label ?? 'Section';
+      const list = (bySection.get(section_id) ?? []).filter((p) => {
+        const n = numbers.get(p.id);
+        if (n === undefined) return from === undefined && to === undefined;
+        return (from === undefined || n >= from) && (to === undefined || n <= to);
+      });
+      return text(`# ${label}\n\n${list.map((p) => line(p, numbers.get(p.id))).join('\n\n') || '(no paragraphs yet)'}`);
+    },
+    true,
+  );
+
+  tool(
+    'search_text',
+    'Find paragraphs in a project that contain some words. Returns ¶ numbers, sections and the paragraphs.',
+    z.object({ project_id: z.string().uuid(), query: z.string().min(2).max(200), limit: z.number().int().min(1).max(50).default(20) }),
+    async ({ project_id, query, limit }) => {
+      const { sections, numbers, bySection } = await loadProject(db, project_id);
+      const label = new Map(sections.map((s) => [s.id, s.label]));
+      const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+      const hits = [...bySection.values()]
+        .flat()
+        .filter((p) => p.kind === 'prose' && words.every((w) => p.body.toLowerCase().includes(w)))
+        .sort((a, b) => (numbers.get(a.id) ?? 0) - (numbers.get(b.id) ?? 0))
+        .slice(0, limit);
+      return text(hits.map((p) => `${label.get(p.section_id)} · ${line(p, numbers.get(p.id))}`).join('\n\n') || 'Nothing matched.');
+    },
+    true,
+  );
+
+  tool(
+    'get_bible',
+    "The project's story bible: active cards (locked ones are the author's angle and must not be contradicted) and pending suggestions.",
+    z.object({ project_id: z.string().uuid() }),
+    async ({ project_id }) => {
+      const cards = await rows<{ id: string; kind: string; subject: string | null; body: string; author_owned: boolean; status: string; thread_state: string | null }[]>(
+        db
+          .from('bible_cards')
+          .select('id, kind, subject, body, author_owned, status, thread_state')
+          .eq('project_id', project_id)
+          .in('status', ['active', 'pending'])
+          .order('kind'),
+      );
+      return text(cards.map((c) => ({ ...c, locked: c.author_owned })));
+    },
+    true,
+  );
+
+  tool(
+    'get_voice',
+    "How the author writes: rules that are on, banned words, notes, and writing samples.",
+    z.object({ include_samples: z.boolean().default(false) }),
+    async ({ include_samples }) => {
+      const v = await rows<{ rules: { text: string; on: boolean }[]; banned_words: string[]; notes: string | null; voice_samples: { title: string; body: string }[] } | null>(
+        db.from('voice_profiles').select('rules, banned_words, notes, voice_samples(title, body)').is('project_id', null).maybeSingle(),
+      );
+      if (!v) return text('No voice profile yet.');
+      return text({
+        rules: v.rules.filter((r) => r.on).map((r) => r.text),
+        banned_words: v.banned_words,
+        notes: v.notes,
+        samples: v.voice_samples.map((s) => (include_samples ? s : { title: s.title, words: s.body.split(/\s+/).length })),
+      });
+    },
+    true,
+  );
+
+  tool(
+    'list_proposals',
+    'Pending proposals in a project: the paragraphs they replace and the new text.',
+    z.object({ project_id: z.string().uuid() }),
+    async ({ project_id }) => {
+      const revs = await rows<{ id: string; section_id: string; source: string; intent: string | null; original: { id: string; body: string }[]; proposed: { body: string }[]; insert_after: string | null; bible_check: unknown; created_at: string }[]>(
+        db
+          .from('revisions')
+          .select('id, section_id, source, intent, original, proposed, insert_after, bible_check, created_at')
+          .eq('project_id', project_id)
+          .eq('status', 'pending')
+          .order('created_at'),
+      );
+      const { numbers } = await loadProject(db, project_id);
+      return text(
+        revs.map((r) => ({
+          id: r.id,
+          section_id: r.section_id,
+          from: r.source,
+          intent: r.intent,
+          replaces: r.original.map((o) => `¶${numbers.get(o.id) ?? '?'}`).join(', ') || (r.insert_after ? `new text after ¶${numbers.get(r.insert_after) ?? '?'}` : 'new text at the start'),
+          proposed: r.proposed.map((p) => p.body),
+          bible_check: r.bible_check,
+        })),
+      );
+    },
+    true,
+  );
+
+  tool(
+    'list_ideas',
+    "The author's saved ideas, newest first.",
+    z.object({ project_id: z.string().uuid().optional() }),
+    async ({ project_id }) => {
+      let q = db.from('ideas').select('id, body, kind, project_id, created_at').eq('archived', false).order('created_at', { ascending: false });
+      if (project_id) q = q.eq('project_id', project_id);
+      return text(await rows(q));
+    },
+    true,
+  );
+
+  tool(
+    'list_continuity_notes',
+    'Open continuity notes from the last chapter review in a project.',
+    z.object({ project_id: z.string().uuid() }),
+    async ({ project_id }) => {
+      const notes = await rows<{ section_id: string; kind: string; note: string }[]>(
+        db.from('continuity_notes').select('section_id, kind, note').eq('project_id', project_id).eq('dismissed', false),
+      );
+      return text(notes.length ? notes : 'No open notes.');
+    },
+    true,
+  );
+
+  // ---- Write ---------------------------------------------------------------
+
+  const proposal = async (r: { sectionId: string; range: Para[]; insertAfter: string | null; paragraphs: string[]; intent: string; continuityNote?: string }) => {
+    const projectId = await projectOfSection(db, r.sectionId);
+    const { bySection, numbers } = await loadProject(db, projectId);
+    const notes = scan(r.paragraphs, await banned(db));
+    const rev = await saveRevision(db, {
+      projectId,
+      sectionId: r.sectionId,
+      source: 'mcp',
+      intent: r.intent,
+      range: r.range,
+      insertAfter: r.insertAfter,
+      proposed: r.paragraphs.map((body) => ({ body })),
+      continuityNote: r.continuityNote ?? '',
+      check: { passed: notes.length === 0, notes },
+      section: bySection.get(r.sectionId) ?? [],
+    });
+    const where = r.range.length
+      ? `¶${numbers.get(r.range[0].id)}${r.range.length > 1 ? `–¶${numbers.get(r.range[r.range.length - 1].id)}` : ''}`
+      : 'a new passage';
+    return text({
+      proposal_id: rev.id,
+      status: 'pending: the author keeps or tosses it in SoulWrite',
+      where,
+      check: notes.length ? notes : 'passed',
+    });
+  };
+
+  const Paragraphs = z.array(z.string().trim().min(1).max(4000)).min(1).max(100);
+
+  tool(
+    'propose_rewrite',
+    'Propose new text for a span of paragraphs. paragraph_ids are the first and last (or every) paragraph in the span; the new paragraphs replace the whole span.',
+    z.object({
+      section_id: z.string().uuid(),
+      paragraph_ids: z.array(z.string().uuid()).min(1).max(MAX_RANGE),
+      paragraphs: Paragraphs,
+      intent: z.string().min(1).max(1000).describe('What the rewrite does, in a sentence.'),
+      continuity_note: z.string().max(400).optional(),
+    }),
+    async ({ section_id, paragraph_ids, paragraphs, intent, continuity_note }) => {
+      const projectId = await projectOfSection(db, section_id);
+      const { bySection } = await loadProject(db, projectId);
+      const range = spanRange((bySection.get(section_id) ?? []).filter((p) => p.kind === 'prose'), paragraph_ids);
+      if (!range.length) return fail('None of those paragraph ids are prose paragraphs in that section.');
+      if (range.length > MAX_RANGE) return fail(`A proposal covers at most ${MAX_RANGE} paragraphs.`);
+      return proposal({ sectionId: section_id, range, insertAfter: null, paragraphs, intent, continuityNote: continuity_note });
+    },
+  );
+
+  tool(
+    'propose_insert',
+    'Propose new paragraphs at a spot: after after_paragraph_id, or at the start of the section when it is null.',
+    z.object({
+      section_id: z.string().uuid(),
+      after_paragraph_id: z.string().uuid().nullable(),
+      paragraphs: Paragraphs,
+      intent: z.string().min(1).max(1000),
+    }),
+    async ({ section_id, after_paragraph_id, paragraphs, intent }) => {
+      if (after_paragraph_id) {
+        const projectId = await projectOfSection(db, section_id);
+        const { bySection } = await loadProject(db, projectId);
+        if (!(bySection.get(section_id) ?? []).some((p) => p.id === after_paragraph_id)) return fail('That paragraph is not in that section.');
+      }
+      return proposal({ sectionId: section_id, range: [], insertAfter: after_paragraph_id, paragraphs, intent });
+    },
+  );
+
+  for (const [name, fn, description] of [
+    ['keep_proposal', 'keep_revision', 'Keep a pending proposal: its text goes into the manuscript. Only when the author says to keep it.'],
+    ['toss_proposal', 'toss_revision', 'Toss a pending proposal.'],
+    ['undo_proposal', 'undo_revision', 'Undo a kept proposal: the manuscript goes back to the text before it.'],
+  ] as const) {
+    tool(name, description, z.object({ proposal_id: z.string().uuid() }), async ({ proposal_id }) => {
+      const { data, error } = await db.rpc(fn, { rev: proposal_id });
+      if (error) return fail(error.message);
+      return text(data ?? 'Done.');
+    });
+  }
+
+  tool(
+    'suggest_cards',
+    'Suggest story bible cards. They appear as pending suggestions; the author adds or dismisses them.',
+    z.object({
+      project_id: z.string().uuid(),
+      cards: z
+        .array(z.object({ kind: z.enum(CARD_KINDS), subject: z.string().max(200).optional(), body: z.string().min(1).max(1000) }))
+        .min(1)
+        .max(10),
+    }),
+    async ({ project_id, cards }) => {
+      const data = await rows<{ id: string }[]>(
+        db
+          .from('bible_cards')
+          .insert(
+            cards.map((c) => ({
+              project_id,
+              kind: c.kind,
+              subject: c.subject?.trim() || null,
+              body: c.body.trim(),
+              status: 'pending',
+              origin: 'chat_suggestion',
+              thread_state: c.kind === 'thread' ? 'open' : null,
+            })),
+          )
+          .select('id'),
+      );
+      return text({ suggested: data.length, status: 'pending: the author adds or dismisses them in the bible' });
+    },
+  );
+
+  tool(
+    'add_section',
+    'Add a section (a chapter, a segment) at the end of a project.',
+    z.object({ project_id: z.string().uuid(), label: z.string().trim().min(1).max(200) }),
+    async ({ project_id, label }) => {
+      const last = await rows<{ position: number }[]>(
+        db.from('sections').select('position').eq('project_id', project_id).order('position', { ascending: false }).limit(1),
+      );
+      const s = await rows<{ id: string; label: string }>(
+        db.from('sections').insert({ project_id, position: (last[0]?.position ?? 0) + 1, label }).select('id, label').single(),
+      );
+      return text(s);
+    },
+  );
+
+  tool(
+    'save_idea',
+    "Save an idea to the author's Ideas list. kind is optional; post and article are ideas for a whole new piece.",
+    z.object({ body: z.string().trim().min(1).max(4000), kind: z.enum(IDEA_KINDS).optional(), project_id: z.string().uuid().optional() }),
+    async ({ body, kind, project_id }) => {
+      const idea = await rows<{ id: string }>(db.from('ideas').insert({ body, kind: kind ?? null, project_id: project_id ?? null }).select('id').single());
+      return text({ idea_id: idea.id });
+    },
+  );
+
+  tool(
+    'create_project',
+    'Create a project with its first section.',
+    z.object({ type: z.enum(PROJECT_TYPES), title: z.string().trim().min(1).max(200) }),
+    async ({ type, title }) => {
+      const p = await rows<{ id: string }>(db.from('projects').insert({ type, title }).select('id').single());
+      const s = await rows<{ id: string }>(db.from('sections').insert({ project_id: p.id, position: 1, label: SECTION_LABEL[type] }).select('id').single());
+      return text({ project_id: p.id, section_id: s.id });
+    },
+  );
+}
+
+Deno.serve(
+  pipeline([withOAuthProtectedResource(), withSupabase({ auth: 'user' })], async (req: Request, { supabase }: { supabase: SupabaseClient }) => {
+    const handler = createMcpHandler(() => {
+      const server = new McpServer({ name: 'soulwrite', version: '0.1.0' }, { instructions: INSTRUCTIONS });
+      register(server, supabase);
+      return server;
+    });
+    return handler.fetch(req);
+  }),
+);
