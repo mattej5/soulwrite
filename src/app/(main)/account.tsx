@@ -4,8 +4,9 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Button, Chip } from '@/components/ui';
+import { Button, Chip, Field } from '@/components/ui';
 import { aiStatus } from '@/lib/ai';
+import { sendFeedback, type FeedbackKind } from '@/lib/feedback';
 import { signOut, useAuth } from '@/lib/auth';
 import { listGrants, mcpUrl, revokeGrant, type Grant } from '@/lib/oauth';
 import { READING_FONTS, READING_SIZES, READING_SPACING, useProseStyle, useReading } from '@/lib/reading';
@@ -20,6 +21,9 @@ export default function Account() {
   const [copied, setCopied] = useState(false);
   const { reading, setReading } = useReading();
   const sample = useProseStyle();
+  const [kind, setKind] = useState<FeedbackKind>('problem');
+  const [note, setNote] = useState('');
+  const [sent, setSent] = useState<'sending' | 'sent' | 'error' | null>(null);
   useFocusEffect(
     useCallback(() => {
       aiStatus()
@@ -34,6 +38,17 @@ export default function Account() {
   async function remove(g: Grant) {
     setGrants((gs) => (Array.isArray(gs) ? gs.filter((x) => x.client.id !== g.client.id) : gs));
     await revokeGrant(g.client.id).catch(() => listGrants().then(setGrants));
+  }
+
+  async function submit() {
+    setSent('sending');
+    try {
+      await sendFeedback(kind, note);
+      setNote('');
+      setSent('sent');
+    } catch {
+      setSent('error');
+    }
   }
 
   return (
@@ -144,6 +159,34 @@ export default function Account() {
               ) : (
                 <Text style={styles.meta}>No apps connected.</Text>
               )}
+            </View>
+          </View>
+        ) : null}
+
+        {session ? (
+          <View style={styles.group}>
+            <Text style={styles.groupLabel}>Feedback</Text>
+            <View style={styles.card}>
+              <View style={styles.chips}>
+                <Chip label="Something's wrong" selected={kind === 'problem'} onPress={() => setKind('problem')} />
+                <Chip label="Suggestion" selected={kind === 'idea'} onPress={() => setKind('idea')} />
+              </View>
+              <Field
+                label={kind === 'problem' ? 'What happened?' : 'What would you change?'}
+                value={note}
+                onChangeText={(t) => {
+                  setNote(t);
+                  if (sent !== 'sending') setSent(null);
+                }}
+                multiline
+                maxLength={4000}
+              />
+              <View style={styles.row}>
+                <Text style={styles.meta}>
+                  {sent === 'sent' ? 'Sent. Thank you.' : sent === 'error' ? 'Could not send. Try again.' : ''}
+                </Text>
+                <Button label={sent === 'sending' ? 'Sending' : 'Send'} kind="primary" disabled={!note.trim() || sent === 'sending'} onPress={submit} />
+              </View>
             </View>
           </View>
         ) : null}
