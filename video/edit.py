@@ -21,6 +21,7 @@ SCRIPT = f'{FONTS}/homemade-apple/400Regular/HomemadeApple_400Regular.ttf'
 W, H, FPS = 1920, 1080, 30
 PAPER, INK, MUTED, ACCENT, DARK = '#F7F2E8', '#1E1A15', '#625A50', '#9C5A12', '#15120E'
 PHONE_H = 1000
+MUSIC_DROP = 4.2  # seconds into video/music's track where the beat comes in
 
 # Each segment: vo (line id), kind, and what to show. cuts are (start, end, speed) in source seconds.
 EDL = [
@@ -321,7 +322,12 @@ def main():
             filters.append(f'{"".join(mix)}amix=inputs={len(mix)}:normalize=0[vo]')
         if music:
             inputs += ['-i', music]
-            filters.append(f'[{n}:a]aresample=48000,atrim=0:{t},volume=0.22,afade=out:st={max(0, t - 3)}:d=3[mu]')
+            # The track's first kick (MUSIC_DROP seconds in) lands on the wordmark card; the soft intro plays under Gemini.
+            card = next(p['start'] for p, sg in zip(plan, EDL) if sg.get('card') == 'wordmark')
+            lead = max(0.0, card - MUSIC_DROP)
+            ms = int(lead * 1000)
+            filters.append(f'[{n}:a]aresample=48000,adelay={ms}|{ms},atrim=0:{t},volume=0.28,'
+                           f'afade=out:st={max(0, t - 2.5)}:d=2.5[mu]')
             if mix:
                 filters.append('[vo]asplit[vo1][vo2];[mu][vo2]sidechaincompress=threshold=0.03:ratio=6:release=400[duck];[vo1][duck]amix=inputs=2:normalize=0[a]')
             else:
@@ -332,6 +338,7 @@ def main():
         run([FFMPEG, '-loglevel', 'error', '-y', *inputs, '-filter_complex', ';'.join(filters), '-map', '[a]',
              '-t', str(t), '-vn', audio])
         run([FFMPEG, '-loglevel', 'error', '-y', '-i', silent, '-i', audio, '-map', '0:v', '-map', '1:a',
+             '-af', 'loudnorm=I=-14:TP=-1:LRA=11,aresample=48000',
              '-c:v', 'copy', '-c:a', 'aac', '-ac', '2', '-b:a', '160k', final])
     print('wrote', final)
 
