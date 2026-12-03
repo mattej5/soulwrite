@@ -130,7 +130,11 @@ const postInterview = `Short post, starting from zero: interview the author befo
 
 `;
 
-const task = (kinds: string[], sectionEmpty: boolean, post: boolean) => `# Task
+const DRAFT_NOW = `The interview is over: the author has answered enough. Do not ask another question: draft the post now from their answers, set make_proposal, and leave answer_options empty. In the reply, say in one line what you built the draft on; don't mention the number of questions.
+
+`;
+
+const task = (kinds: string[], sectionEmpty: boolean, post: boolean, draftNow = false) => `# Task
 Answer the author's message in conversation, as a collaborator who has read everything above.
 Keep the reply short: a few sentences, or a short list when they ask for options. Refer to paragraphs by their ¶ number.
 
@@ -138,7 +142,7 @@ Rewrites: if the author asks for changed prose, set make_proposal and draft it. 
 
 Vague feedback ("not digging how this scene ends") with nothing marked (target): don't draft. Put the paragraphs you think they mean in range_suggestion with a short reason, and ask what they want instead.
 
-${sectionEmpty ? 'This section is empty: the author is starting it from zero. Ignore drafts of it earlier in the chat; they were deleted.\n\n' : ''}${post && sectionEmpty ? postInterview : ''}New prose from scratch (a new scene, ${sectionEmpty ? 'this empty section, ' : ''}a first draft): first fill the brief from the bible, the interview and the chat so far.
+${sectionEmpty ? 'This section is empty: the author is starting it from zero. Ignore drafts of it earlier in the chat; they were deleted.\n\n' : ''}${post && sectionEmpty ? postInterview : ''}${draftNow ? DRAFT_NOW : ''}New prose from scratch (a new scene, ${sectionEmpty ? 'this empty section, ' : ''}a first draft): first fill the brief from the bible, the interview and the chat so far.
 - If any part of the brief is missing and the author has not said to just draft, do not draft. Ask about one missing part, one question, in the reply, with answer_options. Never send a form.
 - When the brief is complete (or the author says "just draft it"), say so in one line and draft. Place it with at_start for an empty section or the start, or insert_after for a spot. There is no length limit: write what the scene needs.
 - If you drafted with gaps because the author said to, list the gaps in the continuity note.
@@ -188,13 +192,30 @@ export default {
       const built = await buildContext(db, { projectId: project_id, sectionId: section_id, targetIds: selected_ids, mentions, query: message });
       const kinds = CARD_KINDS[built.project.type] ?? [];
       const sectionEmpty = !built.inSection.some((p) => p.kind === 'prose');
+      const post = built.project.type === 'short_post';
+
+      // The model loses count of its own questions: after 3 answered interview questions, the next reply drafts.
+      let asked = 0;
+      if (post && sectionEmpty && mode !== 'hook') {
+        const { data: recent } = await db
+          .from('chat_messages')
+          .select('role, meta')
+          .eq('project_id', project_id)
+          .order('created_at', { ascending: false })
+          .limit(10);
+        for (const m of recent ?? []) {
+          if (m.role !== 'assistant') continue;
+          if (!(m.meta?.answer_options as unknown[] | undefined)?.length) break;
+          asked++;
+        }
+      }
 
       const prose = built.inSection.filter((p) => p.kind === 'prose');
       const hook = mode === 'hook' ? (prose.find((p) => p.id === hook_id)?.body ?? null) : null;
       const body = prose.filter((p) => p.id !== hook_id).map((p) => p.body).join('\n\n');
       const out = await generate(db, {
         system: built.system,
-        prompt: `${built.context}\n\n# Author's message\n${message}\n\n${mode === 'hook' ? hookTask(hook, body, platform ?? null, cutoff ?? null) : task(kinds, sectionEmpty, built.project.type === 'short_post')}`,
+        prompt: `${built.context}\n\n# Author's message\n${message}\n\n${mode === 'hook' ? hookTask(hook, body, platform ?? null, cutoff ?? null) : task(kinds, sectionEmpty, post, asked >= 3)}`,
         schema: OUTPUT_SCHEMA,
         validate: Output,
       });

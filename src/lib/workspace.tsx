@@ -207,8 +207,10 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
       timer = setTimeout(reload, 400);
     };
     const byProject = `project_id=eq.${projectId}`;
+    // A fresh topic each time: removeChannel is async, and supabase.channel() hands back a channel still subscribed
+    // under the same name, which throws when we add listeners to it.
     const channel = supabase
-      .channel(`project:${projectId}`)
+      .channel(`project:${projectId}:${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'paragraphs' }, (e) => {
         if (e.eventType === 'DELETE') {
           const id = (e.old as { id?: string }).id;
