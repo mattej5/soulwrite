@@ -470,13 +470,17 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
           return false;
         }
         if (fn === 'keep_revision') {
+          // Swap the card for the new text in one render: closing the card first shows the old paragraph for a
+          // round trip, and loading the text first leaves the card with no paragraph to sit on.
+          const fresh = rev ? await fetchParagraphs([rev.section_id]) : null;
+          if (rev && fresh) setParagraphs((ps) => [...ps.filter((p) => p.section_id !== rev.section_id), ...fresh]);
           setStatus(id, { status: 'kept', result_ids: data.new_ids });
           setKeptIds((k) => new Set([...k, ...(data.new_ids as string[])]));
           syncBible(id, data.new_ids);
         }
         else if (fn === 'toss_revision') setStatus(id, { status: 'tossed' });
         else setStatus(id, { status: data.reopened ? 'pending' : 'undone' });
-        if (rev && fn !== 'toss_revision' && !data.reopened) await refreshSection(rev.section_id);
+        if (rev && fn === 'undo_revision' && !data.reopened) await refreshSection(rev.section_id);
         if (fn === 'undo_revision' && !data.reopened && rev) {
           setKeptIds((k) => new Set([...k].filter((x) => !rev.result_ids.includes(x))));
           setCardUpdates((us) => us.filter((u) => u.revisionId !== id));
