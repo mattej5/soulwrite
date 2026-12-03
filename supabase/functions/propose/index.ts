@@ -49,7 +49,7 @@ export default {
       }
 
       const task = range.length
-        ? `Rewrite the paragraphs marked (target) so they do what the author asks. Return the replacement paragraphs in order. You may return more or fewer paragraphs than you replace. Keep what already works.`
+        ? `Rewrite the paragraphs marked (target) so they do what the author asks. Return the replacement paragraphs in order, the same number as you replace, unless the author asks to add, cut, split or merge. Change only what the request needs: keep what already works, keep the length close, and never restate what the paragraphs around the target already say.`
         : at_start
           ? `Write new paragraphs to open this section. They go before everything already in it.`
           : `Write new paragraphs to go directly after the paragraph marked (insert after this). Do not repeat that paragraph.`;
@@ -68,6 +68,15 @@ Return JSON: {"proposed": [{"body": string}], "continuity_note": string}.`,
         schema: OUTPUT_SCHEMA,
         validate: Output,
       });
+
+      // The model sometimes rewrites the paragraphs after the target too. Those are not in the range, so keeping
+      // them would duplicate the text: drop any extra paragraph that opens like a later one.
+      if (range.length && out.proposed.length > range.length) {
+        const end = built.inSection.findIndex((p) => p.id === range[range.length - 1].id);
+        const opening = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 40);
+        const later = new Set(built.inSection.slice(end + 1).map((p) => opening(p.body)));
+        out.proposed = out.proposed.filter((p, i) => i < range.length || !later.has(opening(p.body)));
+      }
 
       const check = await bibleCheck(db, built, range, out.proposed, at_start ? null : (insert_after ?? null));
       const revision = await saveRevision(db, {
