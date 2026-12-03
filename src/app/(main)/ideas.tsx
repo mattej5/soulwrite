@@ -9,7 +9,7 @@ import { Button, Chip, Dialog, ErrorBanner, Field, Icon, StateView, icons } from
 import { addIdea, deleteIdea, findSpots, listIdeas, updateIdea } from '@/lib/ideas';
 import { addPost, listProjects, type ProjectSummary } from '@/lib/projects';
 import { supabase } from '@/lib/supabase';
-import { colors, fonts, radius, space } from '@/lib/theme';
+import { colors, fonts, radius, space, displayScale } from '@/lib/theme';
 import type { Idea, IdeaKind, IdeaSpot } from '@/lib/types';
 
 const KINDS: { kind: IdeaKind; label: string }[] = [
@@ -155,7 +155,7 @@ export default function Ideas() {
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
           <View style={{ gap: space.lg }}>
-            <Text style={styles.title} accessibilityRole="header">
+            <Text style={styles.title} accessibilityRole="header" maxFontSizeMultiplier={displayScale}>
               Ideas
             </Text>
             <View style={styles.capture}>

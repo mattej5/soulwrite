@@ -7,6 +7,7 @@ import { FlatList, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, u
 
 import { ProposalCard } from '@/components/proposal';
 import { Button, Icon, icons } from '@/components/ui';
+import { useProseStyle } from '@/lib/reading';
 import { breakpoints, colors, fonts, radius, space } from '@/lib/theme';
 import type { Paragraph, Revision } from '@/lib/types';
 import { useWorkspace } from '@/lib/workspace';
@@ -319,9 +320,15 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
                   if (glow && item.kind === 'prose') onToggle(item.id);
                   else tap(item, e.timeStamp);
                 }}
+                // Editing needs two quick taps, which a screen reader cannot send: it gets an Edit action instead.
+                accessibilityRole="button"
+                accessibilityActions={item.kind === 'image' ? undefined : [{ name: 'edit', label: 'Edit' }]}
+                onAccessibilityAction={(e) => {
+                  if (e.nativeEvent.actionName === 'edit') setEditing(item.id);
+                }}
                 accessibilityHint={[
                   keptIds.has(item.id) && item.version === 1 ? 'Kept from a proposal. Not edited yet.' : '',
-                  glow ? (on ? 'Tap to remove from the range' : 'Tap to add to the range') : clickToEdit ? 'Click to edit' : 'Double-tap to edit',
+                  glow ? (on ? 'Removes it from the range.' : 'Adds it to the range.') : item.kind === 'image' ? '' : 'Use the Edit action to edit.',
                 ]
                   .filter(Boolean)
                   .join(' ')}>
@@ -416,7 +423,7 @@ function InkWash({ kept }: { kept: boolean }) {
 }
 
 function ParagraphText({ p, compact, highlight }: { p: Paragraph; compact: boolean; highlight: RegExp | null }) {
-  const size = compact ? styles.proseCompact : null;
+  const size = useProseStyle(compact);
   if (p.kind === 'break') return <Text style={styles.break}>⁂</Text>;
   if (p.kind === 'note') return <Text style={[styles.prose, size, styles.note]}>{p.body}</Text>;
   if (highlight && p.body) {
@@ -448,6 +455,7 @@ type EditorProps = {
 };
 
 function Editor({ paragraph, compact, onSplit, onEmptyBackspace, onDone }: EditorProps) {
+  const prose = useProseStyle(compact);
   const [text, setText] = useState(paragraph.body);
   const handled = useRef(false);
 
@@ -474,7 +482,7 @@ function Editor({ paragraph, compact, onSplit, onEmptyBackspace, onDone }: Edito
       onBlur={() => {
         if (!handled.current) onDone(text);
       }}
-      style={[styles.prose, compact && styles.proseCompact, styles.editor, paragraph.kind === 'note' && styles.note]}
+      style={[styles.prose, prose, styles.editor, paragraph.kind === 'note' && styles.note]}
     />
   );
 }

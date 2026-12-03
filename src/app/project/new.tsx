@@ -9,7 +9,7 @@ import { updateIdea } from '@/lib/ideas';
 import { createProject } from '@/lib/projects';
 import { supabase } from '@/lib/supabase';
 import { templateList, templates, type ProjectType } from '@/lib/templates';
-import { colors, fonts, minTouch, radius, space } from '@/lib/theme';
+import { colors, fonts, minTouch, radius, space, displayScale } from '@/lib/theme';
 
 export default function NewProject() {
   // An idea can start a project (Ideas, Post and Article): its text becomes the description.
@@ -65,7 +65,7 @@ export default function NewProject() {
       <ScrollView contentContainerStyle={styles.column} keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
           <IconButton icon={icons.back} label="Back to projects" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
-          <Text style={styles.title} accessibilityRole="header">
+          <Text style={styles.title} accessibilityRole="header" maxFontSizeMultiplier={displayScale}>
             New project
           </Text>
         </View>

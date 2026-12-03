@@ -7,7 +7,7 @@ import { Button, Chip, Dialog, ErrorBanner, Field, Icon, icons } from '@/compone
 import { Wordmark } from '@/components/wordmark';
 import { deleteProject, listProjects, projectStatus, renameProject, type ProjectSummary } from '@/lib/projects';
 import { templates } from '@/lib/templates';
-import { breakpoints, colors, fonts, minTouch, radius, space } from '@/lib/theme';
+import { breakpoints, colors, fonts, minTouch, radius, space, displayScale } from '@/lib/theme';
 
 type Filter = 'all' | 'long' | 'short';
 const FILTERS: { key: Filter; label: string }[] = [
@@ -62,7 +62,7 @@ export default function Projects() {
           <Wordmark size={26} />
         </View>
         <View style={styles.header}>
-          <Text style={styles.title} accessibilityRole="header">
+          <Text style={styles.title} accessibilityRole="header" maxFontSizeMultiplier={displayScale}>
             Projects
           </Text>
           <Pressable

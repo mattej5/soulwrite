@@ -22,7 +22,7 @@ import {
   type HistoryRow,
   type Snapshot,
 } from '@/lib/history';
-import { colors, fonts, radius, space } from '@/lib/theme';
+import { colors, fonts, radius, space, displayScale } from '@/lib/theme';
 import { useWorkspace } from '@/lib/workspace';
 
 // docs/specs/14-versioning.md: Checkpoints (whole project) and Changes (one chapter).
@@ -94,7 +94,7 @@ export default function History() {
       {error ? <ErrorBanner text={error} onClose={() => setError(null)} /> : null}
       <View style={styles.bar}>
         <IconButton icon={icons.back} label="Back" onPress={back} />
-        <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
+        <Text style={styles.title} numberOfLines={1} accessibilityRole="header" maxFontSizeMultiplier={displayScale}>
           {open ? open.cp.label : 'History'}
         </Text>
       </View>

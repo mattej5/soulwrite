@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, StateView } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { consentDetails, decide, rememberConsent } from '@/lib/oauth';
-import { colors, fonts, radius, space } from '@/lib/theme';
+import { colors, fonts, radius, space, displayScale } from '@/lib/theme';
 
 // docs/specs/15-mcp.md: an outside AI asks to act for the author. Supabase Auth sends the author here.
 type Details = { client: { name: string; uri: string }; redirect_uri: string; user: { email: string } };
@@ -73,7 +73,7 @@ export default function Consent() {
           <StateView loading />
         ) : (
           <>
-            <Text style={styles.title} accessibilityRole="header">
+            <Text style={styles.title} accessibilityRole="header" maxFontSizeMultiplier={displayScale}>
               Connect {details.client.name || 'an AI app'} to SoulWrite?
             </Text>
             <Text style={styles.meta}>

@@ -1,5 +1,7 @@
+import { AtkinsonHyperlegible_400Regular } from '@expo-google-fonts/atkinson-hyperlegible';
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter';
 import { HomemadeApple_400Regular } from '@expo-google-fonts/homemade-apple';
+import { Lexend_400Regular } from '@expo-google-fonts/lexend';
 import { Literata_400Regular, Literata_600SemiBold, useFonts } from '@expo-google-fonts/literata';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -9,6 +11,7 @@ import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { ReadingProvider } from '@/lib/reading';
 import { colors } from '@/lib/theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -22,6 +25,9 @@ function RootStack() {
     Inter_400Regular,
     Inter_500Medium,
     Inter_600SemiBold,
+    AtkinsonHyperlegible_400Regular,
+    Lexend_400Regular,
+    OpenDyslexic: require('../../assets/fonts/opendyslexic/OpenDyslexic-Regular.otf'),
   });
   const ready = fontsLoaded && !loading;
 
@@ -53,8 +59,10 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <AuthProvider>
-        <StatusBar style="dark" />
-        <RootStack />
+        <ReadingProvider>
+          <StatusBar style="dark" />
+          <RootStack />
+        </ReadingProvider>
       </AuthProvider>
     </GestureHandlerRootView>
   );

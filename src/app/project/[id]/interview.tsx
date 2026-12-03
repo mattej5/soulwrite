@@ -11,7 +11,7 @@ import { platformFromAnswer } from '@/lib/platforms';
 import { Button, ErrorBanner, IconButton, StateView, icons } from '@/components/ui';
 import { answerInterview, loadInterview, type CardSuggestion, type ChatMessage } from '@/lib/ai';
 import { templates, type CardKind } from '@/lib/templates';
-import { colors, fonts, radius, space } from '@/lib/theme';
+import { colors, fonts, radius, space, displayScale } from '@/lib/theme';
 import { useWorkspace } from '@/lib/workspace';
 
 const CANON: Record<string, string> = {
@@ -109,7 +109,7 @@ export default function Interview() {
       <View style={styles.bar}>
         <IconButton icon={icons.back} label="Back to projects" onPress={() => router.replace('/')} />
         <View style={{ flex: 1 }}>
-          <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
+          <Text style={styles.title} numberOfLines={1} accessibilityRole="header" maxFontSizeMultiplier={displayScale}>
             {project.title}
           </Text>
           <Text style={styles.sub}>{done ? 'Interview done' : `Question ${step + 1} of ${questions.length}`}</Text>

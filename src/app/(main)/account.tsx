@@ -4,11 +4,12 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Button } from '@/components/ui';
+import { Button, Chip } from '@/components/ui';
 import { aiStatus } from '@/lib/ai';
 import { signOut, useAuth } from '@/lib/auth';
 import { listGrants, mcpUrl, revokeGrant, type Grant } from '@/lib/oauth';
-import { colors, fonts, radius, space } from '@/lib/theme';
+import { READING_FONTS, READING_SIZES, READING_SPACING, useProseStyle, useReading } from '@/lib/reading';
+import { colors, fonts, radius, space, displayScale } from '@/lib/theme';
 
 type Ai = { access: boolean; limit: number; calls: number };
 
@@ -17,6 +18,8 @@ export default function Account() {
   const [ai, setAi] = useState<Ai | 'error' | null>(null);
   const [grants, setGrants] = useState<Grant[] | 'error' | null>(null);
   const [copied, setCopied] = useState(false);
+  const { reading, setReading } = useReading();
+  const sample = useProseStyle();
   useFocusEffect(
     useCallback(() => {
       aiStatus()
@@ -36,7 +39,7 @@ export default function Account() {
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       <ScrollView contentContainerStyle={styles.column}>
-        <Text style={styles.title} accessibilityRole="header">
+        <Text style={styles.title} accessibilityRole="header" maxFontSizeMultiplier={displayScale}>
           Account
         </Text>
 
@@ -47,6 +50,34 @@ export default function Account() {
               {preview ? 'Preview mode' : (session?.user.email ?? '')}
             </Text>
             {preview ? <Text style={styles.meta}>Supabase is not configured. Nothing is saved to a server.</Text> : null}
+          </View>
+        </View>
+
+        <View style={styles.group}>
+          <Text style={styles.groupLabel}>Reading and writing</Text>
+          <View style={styles.card}>
+            <Text style={styles.meta}>For manuscript and editor text on this device.</Text>
+            <Text style={styles.value}>Font</Text>
+            <View style={styles.chips}>
+              {READING_FONTS.map((f) => (
+                <Chip key={f.id} label={f.label} selected={reading.font === f.id} onPress={() => setReading({ font: f.id })} />
+              ))}
+            </View>
+            <Text style={styles.value}>Text size</Text>
+            <View style={styles.chips}>
+              {READING_SIZES.map((z) => (
+                <Chip key={z.id} label={z.label} selected={reading.size === z.id} onPress={() => setReading({ size: z.id })} />
+              ))}
+            </View>
+            <Text style={styles.value}>Line spacing</Text>
+            <View style={styles.chips}>
+              {READING_SPACING.map((z) => (
+                <Chip key={z.id} label={z.label} selected={reading.spacing === z.id} onPress={() => setReading({ spacing: z.id })} />
+              ))}
+            </View>
+            <Text style={[styles.sample, sample]}>
+              She took out the rag anyway. It was Tuesday, and nobody had told the brass.
+            </Text>
           </View>
         </View>
 
@@ -152,6 +183,8 @@ const styles = StyleSheet.create({
     gap: space.md,
   },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  sample: { color: colors.ink, paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.line },
   value: { fontFamily: fonts.sansMedium, fontSize: 16, color: colors.ink },
   url: { flex: 1, fontFamily: fonts.sans, fontSize: 14 },
   meta: { fontFamily: fonts.sans, fontSize: 14, lineHeight: 20, color: colors.muted },

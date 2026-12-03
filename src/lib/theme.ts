@@ -3,7 +3,7 @@ export const colors = {
   surface: '#FFFDF8',
   sunk: '#E9E2D5',
   line: '#E3DACB',
-  lineStrong: '#CFC4B2',
+  lineStrong: '#978A76', // control outlines: 3:1 on paper (WCAG non-text contrast)
   ink: '#1E1A15',
   ink2: '#3B342C',
   muted: '#625A50',
@@ -36,3 +36,7 @@ export const motion = { fast: 150, base: 250, emphasis: 600, toastMs: 6000, undo
 export const breakpoints = { regular: 768, wide: 1200 } as const;
 
 export const minTouch = 44;
+
+// Headings and the wordmark stop growing at this multiple of their size, so large Text Size settings
+// scale body text fully without headings breaking mid-word or pushing buttons off screen.
+export const displayScale = 1.3;

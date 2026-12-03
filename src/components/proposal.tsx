@@ -6,6 +6,7 @@ import Animated, { interpolate, useAnimatedStyle, useReducedMotion, useSharedVal
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { Icon, icons } from '@/components/ui';
+import { useProseStyle } from '@/lib/reading';
 import { breakpoints, colors, fonts, minTouch, radius, space } from '@/lib/theme';
 import type { Revision } from '@/lib/types';
 
@@ -24,7 +25,7 @@ export function ProposalCard({ revision: r, stale, label, busy, onKeep, onToss, 
   const notes = r.bible_check?.notes ?? [];
   const rows = Math.max(r.original.length, r.proposed.length);
   const compact = useWindowDimensions().width < breakpoints.regular;
-  const prose = compact ? [styles.prose, styles.proseCompact] : styles.prose;
+  const prose = [styles.prose, useProseStyle(compact)];
 
   return (
     <Swipe enabled={compact && !stale && !busy} onKeep={onKeep} onToss={onToss}>

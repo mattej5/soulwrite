@@ -19,7 +19,7 @@ import { loadSpot, saveSpot } from '@/lib/resume';
 import { copyPost, listChannels, loadBannedWords, NEW_POST } from '@/lib/projects';
 import { Button, Chip, Dialog, ErrorBanner, Field, Icon, IconButton, Toast, icons } from '@/components/ui';
 import { templates } from '@/lib/templates';
-import { breakpoints, colors, fonts, minTouch, radius, space } from '@/lib/theme';
+import { breakpoints, colors, fonts, minTouch, radius, space, displayScale } from '@/lib/theme';
 import type { CardUpdate, RangeSuggestion, Revision, Section } from '@/lib/types';
 import { useWorkspace } from '@/lib/workspace';
 
@@ -376,7 +376,7 @@ export default function Workspace() {
       <View style={styles.bar}>
         <IconButton icon={icons.back} label="Back to projects" onPress={() => router.navigate('/')} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
+          <Text style={styles.title} numberOfLines={1} accessibilityRole="header" maxFontSizeMultiplier={displayScale}>
             {project.title}
           </Text>
           {!t.singleSection && current && !wide ? (
@@ -542,7 +542,7 @@ export default function Workspace() {
         <SafeAreaView style={styles.safe}>
           <View style={styles.sheetBar}>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.title} accessibilityRole="header">
+              <Text style={styles.title} accessibilityRole="header" maxFontSizeMultiplier={displayScale}>
                 Talk it out
               </Text>
               {current && !t.singleSection ? (

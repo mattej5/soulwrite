@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Dialog, ErrorBanner, Field, Icon, StateView, icons } from '@/components/ui';
-import { colors, fonts, radius, space } from '@/lib/theme';
+import { colors, fonts, radius, space, displayScale } from '@/lib/theme';
 import { addSample, deleteSample, loadProfile, updateProfile, wordCount, type Profile } from '@/lib/voice';
 
 const SAMPLE_MAX = 20000;
@@ -80,7 +80,7 @@ export default function Voice() {
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       {error ? <ErrorBanner text={error} onClose={() => setError(null)} /> : null}
       <ScrollView contentContainerStyle={styles.column} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title} accessibilityRole="header">
+        <Text style={styles.title} accessibilityRole="header" maxFontSizeMultiplier={displayScale}>
           Your voice
         </Text>
 
@@ -236,7 +236,7 @@ function Notes({ value, onSave }: { value: string | null; onSave: (notes: string
 function Section({ label, children }: { label: string; children: ReactNode }) {
   return (
     <View style={{ gap: space.sm }}>
-      <Text style={styles.groupLabel} accessibilityRole="header">
+      <Text style={styles.groupLabel} accessibilityRole="header" maxFontSizeMultiplier={displayScale}>
         {label}
       </Text>
       <View style={styles.card}>{children}</View>

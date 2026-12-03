@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BiblePanel } from '@/components/bible';
 import { Button, ErrorBanner, IconButton, StateView, icons } from '@/components/ui';
-import { colors, fonts, space } from '@/lib/theme';
+import { colors, fonts, space, displayScale } from '@/lib/theme';
 import { useWorkspace } from '@/lib/workspace';
 
 export default function Bible() {
@@ -18,7 +18,7 @@ export default function Bible() {
       <View style={styles.column}>
         <View style={styles.bar}>
           <IconButton icon={icons.close} label="Close bible" onPress={close} />
-          <Text style={styles.title} accessibilityRole="header" numberOfLines={1}>
+          <Text style={styles.title} accessibilityRole="header" maxFontSizeMultiplier={displayScale} numberOfLines={1}>
             Story bible
           </Text>
         </View>

@@ -3,7 +3,7 @@ import { SymbolView } from 'expo-symbols';
 import { useEffect, type ReactNode } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
 
-import { colors, fonts, minTouch, motion, radius, space } from '@/lib/theme';
+import { colors, fonts, minTouch, motion, radius, space, displayScale } from '@/lib/theme';
 
 export type IconName = {
   ios: SFSymbol;
@@ -60,7 +60,7 @@ export function StateView({ title, body, loading, children }: { title?: string; 
     <View style={styles.state} accessibilityLiveRegion="polite">
       {loading ? <ActivityIndicator color={colors.ink} /> : null}
       {title ? (
-        <Text style={styles.stateTitle} accessibilityRole="header">
+        <Text style={styles.stateTitle} accessibilityRole="header" maxFontSizeMultiplier={displayScale}>
           {title}
         </Text>
       ) : null}
@@ -126,7 +126,7 @@ export function Dialog({ visible, title, onClose, children }: DialogProps) {
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close">
         <Pressable style={styles.dialog} onPress={() => {}} accessibilityViewIsModal>
-          <Text style={styles.dialogTitle} accessibilityRole="header">
+          <Text style={styles.dialogTitle} accessibilityRole="header" maxFontSizeMultiplier={displayScale}>
             {title}
           </Text>
           {children}

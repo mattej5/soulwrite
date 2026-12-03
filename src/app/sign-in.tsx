@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Wordmark } from '@/components/wordmark';
 import { Icon, icons } from '@/components/ui';
 import { sendMagicLink, useAuth } from '@/lib/auth';
-import { colors, fonts, minTouch, radius, space } from '@/lib/theme';
+import { colors, fonts, minTouch, radius, space, displayScale } from '@/lib/theme';
 
 type Status = 'idle' | 'sending' | 'sent';
 
@@ -46,7 +46,7 @@ export default function SignIn() {
               <View style={styles.sentIcon}>
                 <Icon name={icons.mail} size={24} color={colors.accentDeep} />
               </View>
-              <Text style={styles.sentTitle} accessibilityRole="header">
+              <Text style={styles.sentTitle} accessibilityRole="header" maxFontSizeMultiplier={displayScale}>
                 Check your email
               </Text>
               <Text style={styles.sentText}>
