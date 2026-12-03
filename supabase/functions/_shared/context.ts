@@ -130,9 +130,38 @@ export async function buildContext(
     window = inSection.slice(-20);
   }
 
-  // Paragraphs the author named by number that sit in other sections: read them as asked.
+  // Sections the message names: "chapter 3", "ch. 2", "section 1", or a section's label ("Salt").
+  const ordered = sections.filter((s) => s.is_default_variant !== false);
+  const q = opts.query ?? '';
+  const namedSections = new Set<string>();
+  for (const m of q.matchAll(/\b(?:chapters?|ch\.?|sections?|parts?)\s*(\d{1,3})(?:\s*(?:,|and|&|or)\s*(\d{1,3}))?/gi)) {
+    for (const n of [m[1], m[2]]) if (n && ordered[Number(n) - 1]) namedSections.add(ordered[Number(n) - 1].id);
+  }
+  const lower = q.toLowerCase();
+  for (const s of ordered) {
+    const label = s.label.trim().toLowerCase();
+    if (label.length >= 3 && new RegExp(`\\b${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(lower)) namedSections.add(s.id);
+  }
+
+  // "Dark (chapter 3)": the author names sections by number as often as by label.
+  const unit = project.type === 'short_post' ? 'post' : project.type === 'article' ? 'section' : 'chapter';
+  const place = (id: string) => {
+    const s = sections.find((x) => x.id === id);
+    const n = ordered.findIndex((x) => x.id === id) + 1;
+    return n ? `${s?.label ?? ''} (${unit} ${n})` : (s?.label ?? '');
+  };
+
+  // The author named the open section ("chapter 3" while in it): read all of it, not just the tail.
+  if (!idx.length && namedSections.has(section.id)) window = inSection.slice(0, WINDOW_MAX);
+
+  // Paragraphs the author named by number, or by naming their section, that sit in other sections: read them as asked.
   const named = paras
-    .filter((p) => p.kind === 'prose' && p.section_id !== opts.sectionId && mentioned.has(numbers.get(p.id) ?? -1))
+    .filter(
+      (p) =>
+        p.kind === 'prose' &&
+        p.section_id !== opts.sectionId &&
+        (mentioned.has(numbers.get(p.id) ?? -1) || namedSections.has(p.section_id)),
+    )
     .slice(0, NAMED_MAX);
 
   // Retrieval (spec 13): the passages nearest the message, from anywhere, plus their neighbours for flow.
@@ -143,7 +172,6 @@ export async function buildContext(
       const [vec] = await embedTexts(supabase, [opts.query]);
       const hits = await nearest(supabase, opts.projectId, vec, RETRIEVE, 'paragraph', window.map((p) => p.id));
       const weak = !hits.length || hits[0].similarity < WEAK;
-      const label = new Map(sections.map((x) => [x.id, x.label]));
       const order = new Map(paras.map((p, i) => [p.id, i]));
       const keep = new Set<string>();
       for (const h of weak ? [] : hits) {
@@ -160,7 +188,7 @@ export async function buildContext(
         block: weak
           ? "# Passages that match the author's message\n(nothing close was found)"
           : `# Passages that match the author's message (from anywhere in the work)\n${picked
-              .map((p) => `[¶${numbers.get(p.id) ?? '-'} id=${p.id} · ${label.get(p.section_id) ?? ''}] ${p.body}`)
+              .map((p) => `[¶${numbers.get(p.id) ?? '-'} id=${p.id} · ${place(p.section_id)}] ${p.body}`)
               .join('\n\n')}`,
       };
     } catch (e) {
@@ -209,7 +237,7 @@ export async function buildContext(
   if (threads.length) bible.push(`## Open threads\n${threads.map(cardLine).join('\n')}`);
   if (bible.length) parts.push(`# Story bible\n${bible.join('\n\n')}`);
   parts.push(
-    `# Manuscript: "${project.title}" (${project.type}), ${section.label}\n` +
+    `# Manuscript: "${project.title}" (${project.type}), ${place(section.id)}, the section open now\n` +
       (window.length
         ? window
             .map((p) => {
@@ -222,10 +250,9 @@ export async function buildContext(
         : '(this section is empty)'),
   );
   if (named.length) {
-    const label = new Map(sections.map((x) => [x.id, x.label]));
     parts.push(
       `# Paragraphs the author named (from other sections)\n${named
-        .map((p) => `[¶${numbers.get(p.id) ?? '-'} id=${p.id} · ${label.get(p.section_id) ?? ''}] ${p.body}`)
+        .map((p) => `[¶${numbers.get(p.id) ?? '-'} id=${p.id} · ${place(p.section_id)}] ${p.body}`)
         .join('\n\n')}`,
     );
   }
