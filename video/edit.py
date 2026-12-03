@@ -108,18 +108,51 @@ def make_card(seg, path):
     im.save(path)
 
 
+STAGE_TOP, STAGE_BOTTOM, ON_DARK, ON_DARK_MUTED = (44, 37, 30), (20, 17, 13), PAPER, '#B8AC9A'
+
+
+def stage():
+    # A dark warm stage, so the paper-colored app screen reads as the phone and not as more background.
+    im = Image.new('RGB', (W, H))
+    d = ImageDraw.Draw(im)
+    for y in range(H):
+        k = y / H
+        d.line([(0, y), (W, y)], fill=tuple(int(a + (b - a) * k) for a, b in zip(STAGE_TOP, STAGE_BOTTOM)))
+    return im
+
+
+def phone_body(im, x, y, w, h):
+    # Shadow, then a dark body with a thin rim, sized so the screen sits inside it.
+    from PIL import ImageFilter
+    b = 16
+    shadow = Image.new('L', (W, H), 0)
+    ImageDraw.Draw(shadow).rounded_rectangle([x - b, y - b + 24, x + w + b, y + h + b + 24], 62, fill=170)
+    shadow = shadow.filter(ImageFilter.GaussianBlur(36))
+    im.paste((0, 0, 0), (0, 0), shadow)
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([x - b, y - b, x + w + b, y + h + b], 62, fill='#0B0A08', outline='#5A5045', width=3)
+
+
+def phone_rect(kind):
+    ph = PHONE_H if kind != 'split' else 880
+    pw = round(ph * 1206 / 2622 / 2) * 2
+    return (W - pw - 220, (H - ph) // 2, pw, ph) if kind != 'split' else (W - pw - 120, (H - ph) // 2 + 30, pw, ph)
+
+
 def make_phone_bg(seg, path):
-    im = Image.new('RGB', (W, H), PAPER)
+    im = stage()
+    phone_body(im, *phone_rect('phone'))
     d = ImageDraw.Draw(im)
     f = font(SERIF, 84)
     lines = seg['caption'].split('\n')
     y = H / 2 - len(lines) * f.size * 1.18 / 2
-    draw_lines(d, seg['caption'], 150, y, f, INK)
+    draw_lines(d, seg['caption'], 150, y, f, ON_DARK)
     im.save(path)
 
 
 def make_split_bg(seg, path, still):
-    im = Image.new('RGB', (W, H), PAPER)
+    im = stage()
+    phone_body(im, *phone_rect('split'))
     shot = Image.open(f'{RAW}/{still}').convert('RGB')
     sw = 1180
     shot = shot.resize((sw, int(shot.height * sw / shot.width)))
@@ -128,18 +161,19 @@ def make_split_bg(seg, path, still):
     top = (H - shot.height) // 2 + 30
     im.paste(shot, (90, top), mask)
     d = ImageDraw.Draw(im)
-    d.text((90, top - 80), seg['caption'], font=font(SERIF, 56), fill=INK)
+    d.text((90, top - 80), seg['caption'], font=font(SERIF, 56), fill=ON_DARK)
     im.save(path)
 
 
 def make_mcp_bg(seg, path):
-    im = Image.new('RGB', (W, H), PAPER)
+    im = stage()
+    phone_body(im, *phone_rect('phone'))
     d = ImageDraw.Draw(im)
-    d.text((150, 170), seg['caption'], font=font(SERIF, 84), fill=INK)
-    d.text((150, 290), 'Claude, or any agent that connects over MCP.', font=font(SANS, 34), fill=MUTED)
+    d.text((150, 170), seg['caption'], font=font(SERIF, 84), fill=ON_DARK)
+    d.text((150, 290), 'Claude, or any agent that connects over MCP.', font=font(SANS, 34), fill=ON_DARK_MUTED)
     c = seg['call']
     box = [150, 400, 1140, 820]
-    d.rounded_rectangle(box, 28, fill=DARK)
+    d.rounded_rectangle(box, 28, fill='#0E0C0A', outline='#4A4238', width=2)
     mono, small = font(SANS, 30), font(SANS, 26)
     x, y = box[0] + 44, box[1] + 40
     d.text((x, y), 'Your agent  ·  SoulWrite MCP', font=small, fill='#B8AC9A')
@@ -225,7 +259,7 @@ def render_segment(i, seg, target, out):
                 f'[bg][pm]overlay={W - pw - 120}:{(H - ph) // 2 + 30}:shortest=1,format=yuv420p[o]')
         inputs = ['-loop', '1', '-i', f'{tmp}-bg1.png', '-loop', '1', '-i', f'{tmp}-bg2.png', '-i', src,
                   '-loop', '1', '-i', f'{tmp}-mask.png']
-        filt = filt.replace('[1:v]trim', '[2:v]trim')
+        filt = filt.replace('[1:v]fps', '[2:v]fps')
     run([FFMPEG, '-loglevel', 'error', '-y', *inputs, '-filter_complex', filt, '-map', '[o]', '-t', str(target),
          '-r', str(FPS), '-c:v', 'libx264', '-crf', '18', '-pix_fmt', 'yuv420p', out])
 
@@ -238,11 +272,11 @@ def main():
     for i, seg in enumerate(EDL):
         vo = vo_file(seg['vo'])
         vo_len = probe_secs(vo) if vo else 0.0
-        if vo and seg['kind'] in ('phone', 'mcp'):
-            # Fit the footage to the read: a shot ends about 3s after its line, playing up to 1.8x faster.
-            have, want = footage_secs(seg['cuts']), vo_len + 3.0
+        if vo and seg['kind'] in ('phone', 'mcp', 'screen'):
+            # Fit the footage to the read: a shot ends about 1.2s after its line, playing up to 3x faster.
+            have, want = footage_secs(seg['cuts']), vo_len + 1.2
             if have > want:
-                k = min(1.8, have / want)
+                k = min(3.0, have / want)
                 seg['cuts'] = [(a, b, sp * k) for a, b, sp in seg['cuts']]
         base = seg.get('secs') or footage_secs(seg['cuts']) + (2 if seg.get('end_still') else 0)
         target = round(max(base, vo_len + 0.6), 2)
