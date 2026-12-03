@@ -41,11 +41,18 @@ EDL = [
          cuts=[(3.0, 6.0, 1), (12.0, 20.0, 3), (58.0, 66.0, 2.5), (140.0, 166.0, 4), (210.0, 227.0, 4)]),
     dict(vo='10', kind='split', src='b10-iphone-sync.mp4', cuts=[(6.0, 12.2, 1)], switch=4.4,
          before='b10-laptop-before.jpg', after='b10-laptop-after.jpg', caption='Everywhere you write.'),
+    dict(vo='12', kind='mcp', src='b12-iphone-mcp.mp4', end_still='b12-iphone-mcp-after.png', caption='Bring your own AI.',
+         cuts=[(4.0, 12.0, 1), (20.0, 30.0, 2)],
+         call=dict(tool='propose_rewrite', where='¶6', intent='End ¶6 on Maren, not the brass.',
+                   result='pending: the author keeps or tosses it in SoulWrite')),
     dict(vo='11', kind='card', card='end', secs=4.0),
 ]
 
 
 def run(args):
+    # -nostdin: without it ffmpeg waits on the terminal when run from a background shell.
+    if args[0] == FFMPEG:
+        args = [FFMPEG, '-nostdin', *args[1:]]
     subprocess.run(args, check=True)
 
 
@@ -57,7 +64,16 @@ def probe_secs(path):
 
 def vo_file(line):
     found = sorted(glob.glob(f'{VO}/vo-{line}.*'))
-    return next((f for f in found if not f.endswith('.txt')), None)
+    raw = next((f for f in found if f.rsplit('.', 1)[1] in ('webm', 'm4a', 'wav', 'mp3')), None)
+    if not raw:
+        return None
+    # Browser takes carry no duration and start with a beat of silence: trim both ends and even out the level.
+    os.makedirs(f'{WORK}/vo', exist_ok=True)
+    out = f'{WORK}/vo/vo-{line}.wav'
+    trim = 'silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.05'
+    run([FFMPEG, '-loglevel', 'error', '-y', '-i', raw, '-af',
+         f'{trim},areverse,{trim},areverse,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000', '-ac', '1', out])
+    return out
 
 
 def font(path, size):
@@ -116,6 +132,28 @@ def make_split_bg(seg, path, still):
     im.save(path)
 
 
+def make_mcp_bg(seg, path):
+    im = Image.new('RGB', (W, H), PAPER)
+    d = ImageDraw.Draw(im)
+    d.text((150, 170), seg['caption'], font=font(SERIF, 84), fill=INK)
+    d.text((150, 290), 'Claude, or any agent that connects over MCP.', font=font(SANS, 34), fill=MUTED)
+    c = seg['call']
+    box = [150, 400, 1140, 820]
+    d.rounded_rectangle(box, 28, fill=DARK)
+    mono, small = font(SANS, 30), font(SANS, 26)
+    x, y = box[0] + 44, box[1] + 40
+    d.text((x, y), 'Your agent  ·  SoulWrite MCP', font=small, fill='#B8AC9A')
+    y += 64
+    d.text((x, y), f"{c['tool']}  {c['where']}", font=font(SERIF, 44), fill=PAPER)
+    y += 80
+    d.text((x, y), 'intent', font=small, fill='#B8AC9A')
+    d.text((x, y + 36), c['intent'], font=mono, fill=PAPER)
+    y += 120
+    d.text((x, y), 'result', font=small, fill='#B8AC9A')
+    d.text((x, y + 36), c['result'], font=mono, fill='#E0B865')
+    im.save(path)
+
+
 def make_caption(text, path):
     f = font(SERIF, 64)
     probe = ImageDraw.Draw(Image.new('RGBA', (1, 1)))
@@ -136,7 +174,9 @@ def phone_mask(path, w, h):
 def cut_chain(cuts, scale):
     parts, labels = [], []
     for i, (a, b, sp) in enumerate(cuts):
-        parts.append(f'[1:v]trim=start={a}:end={b},setpts=(PTS-STARTPTS)/{sp},fps={FPS},{scale},setsar=1[c{i}]')
+        # Simulator recordings only hold frames where the screen changed: make them constant rate before trimming,
+        # or a cut starts at the next change instead of where it says.
+        parts.append(f'[1:v]fps={FPS},trim=start={a}:end={b},setpts=(PTS-STARTPTS)/{sp},fps={FPS},{scale},setsar=1[c{i}]')
         labels.append(f'[c{i}]')
     parts.append(f'{"".join(labels)}concat=n={len(cuts)}:v=1:a=0[clip]')
     return ';'.join(parts)
@@ -161,14 +201,18 @@ def render_segment(i, seg, target, out):
         chain = cut_chain(seg['cuts'], f'crop={cw}:{cw * 9 // 16}:{cx}:{cy},scale={W}:{H}')
         filt = f'{chain};[clip]{pad}[v];[v][0:v]overlay=(W-w)/2:H-h-70,format=yuv420p[o]'
         inputs = ['-loop', '1', '-i', f'{tmp}-cap.png', '-i', src]
-    elif seg['kind'] == 'phone':
-        make_phone_bg(seg, f'{tmp}-bg.png')
+    elif seg['kind'] in ('phone', 'mcp'):
+        (make_mcp_bg if seg['kind'] == 'mcp' else make_phone_bg)(seg, f'{tmp}-bg.png')
         pw = round(PHONE_H * 1206 / 2622 / 2) * 2
         phone_mask(f'{tmp}-mask.png', pw, PHONE_H)
         chain = cut_chain(seg['cuts'], f'scale={pw}:{PHONE_H}')
+        inputs = ['-loop', '1', '-i', f'{tmp}-bg.png', '-i', src, '-loop', '1', '-i', f'{tmp}-mask.png']
+        if seg.get('end_still'):
+            # The settled screen, captured right after the recording stopped, closes the shot.
+            inputs += ['-loop', '1', '-t', '2', '-i', f'{RAW}/{seg["end_still"]}']
+            chain = chain.replace('[clip]', '[clip0]') + f';[3:v]fps={FPS},scale={pw}:{PHONE_H},setsar=1[still];[clip0][still]concat=n=2:v=1:a=0[clip]'
         filt = (f'{chain};[clip]{pad},format=rgba[p];[2:v]format=gray[m];[p][m]alphamerge[pm];'
                 f'[0:v][pm]overlay={W - pw - 220}:{(H - PHONE_H) // 2}:shortest=1,format=yuv420p[o]')
-        inputs = ['-loop', '1', '-i', f'{tmp}-bg.png', '-i', src, '-loop', '1', '-i', f'{tmp}-mask.png']
     else:  # split: laptop still swaps from before to after while the phone plays
         make_split_bg(seg, f'{tmp}-bg1.png', seg['before'])
         make_split_bg(seg, f'{tmp}-bg2.png', seg['after'])
@@ -194,7 +238,13 @@ def main():
     for i, seg in enumerate(EDL):
         vo = vo_file(seg['vo'])
         vo_len = probe_secs(vo) if vo else 0.0
-        base = seg.get('secs') or footage_secs(seg['cuts'])
+        if vo and seg['kind'] in ('phone', 'mcp'):
+            # Fit the footage to the read: a shot ends about 3s after its line, playing up to 1.8x faster.
+            have, want = footage_secs(seg['cuts']), vo_len + 3.0
+            if have > want:
+                k = min(1.8, have / want)
+                seg['cuts'] = [(a, b, sp * k) for a, b, sp in seg['cuts']]
+        base = seg.get('secs') or footage_secs(seg['cuts']) + (2 if seg.get('end_still') else 0)
         target = round(max(base, vo_len + 0.6), 2)
         plan.append(dict(i=i, vo=vo, start=round(t, 2), secs=target))
         t += target
@@ -244,8 +294,11 @@ def main():
                 filters.append('[mu]anull[a]')
         else:
             filters.append('[vo]anull[a]')
-        run([FFMPEG, '-loglevel', 'error', '-y', *inputs, '-filter_complex', ';'.join(filters), '-map', '0:v',
-             '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', final])
+        audio = f'{WORK}/audio.wav'
+        run([FFMPEG, '-loglevel', 'error', '-y', *inputs, '-filter_complex', ';'.join(filters), '-map', '[a]',
+             '-t', str(t), '-vn', audio])
+        run([FFMPEG, '-loglevel', 'error', '-y', '-i', silent, '-i', audio, '-map', '0:v', '-map', '1:a',
+             '-c:v', 'copy', '-c:a', 'aac', '-ac', '2', '-b:a', '160k', final])
     print('wrote', final)
 
 
