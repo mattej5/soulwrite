@@ -1,0 +1,6 @@
+raw/
+out/
+work/
+music/
+vo/*
+!vo/recorder.html

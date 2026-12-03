@@ -1,0 +1,253 @@
+"""SoulWrite launch video: renders video/out/soulwrite-launch.mp4 from the edit list below.
+
+Run: python3 video/edit.py            (full render)
+     python3 video/edit.py --stills   (one frame per segment into video/work/stills, for a quick look)
+
+Voiceover: video/vo/vo-NN.(m4a|webm|wav) for line NN. A segment never ends before its line does: if the
+line runs longer than the footage, the last frame holds. Missing lines are skipped, so this renders a silent
+cut today and the voiced cut once the takes are in.
+Music: the first audio file in video/music/ plays under everything at a low level, ducked under the VO."""
+import glob, json, os, subprocess, sys
+from PIL import Image, ImageDraw, ImageFont
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+RAW, VO, MUSIC = f'{ROOT}/raw', f'{ROOT}/vo', f'{ROOT}/music'
+WORK, OUT = f'{ROOT}/work', f'{ROOT}/out'
+FFMPEG, FFPROBE = '/opt/homebrew/bin/ffmpeg', '/opt/homebrew/bin/ffprobe'
+FONTS = f'{ROOT}/../node_modules/@expo-google-fonts'
+SERIF = f'{FONTS}/literata/600SemiBold/Literata_600SemiBold.ttf'
+SANS = f'{FONTS}/inter/400Regular/Inter_400Regular.ttf'
+SCRIPT = f'{FONTS}/homemade-apple/400Regular/HomemadeApple_400Regular.ttf'
+W, H, FPS = 1920, 1080, 30
+PAPER, INK, MUTED, ACCENT, DARK = '#F7F2E8', '#1E1A15', '#625A50', '#9C5A12', '#15120E'
+PHONE_H = 1000
+
+# Each segment: vo (line id), kind, and what to show. cuts are (start, end, speed) in source seconds.
+EDL = [
+    dict(vo='02', kind='screen', src='b03-gemini-rewrites.mov', crop=(950, 600, 1700), cuts=[(1.5, 5.5, 1)],
+         caption='Every AI writer has the same problem.'),
+    dict(vo='03', kind='screen', src='b03-gemini-rewrites.mov', crop=(950, 230, 1700), cuts=[(8.0, 18.0, 1)],
+         caption='You asked for one paragraph.'),
+    dict(vo='04', kind='card', card='wordmark', secs=3.0),
+    dict(vo='05', kind='phone', src='b05-iphone-one-paragraph.mp4', caption='One paragraph.\nTracked changes.\nYour call.',
+         cuts=[(0.0, 3.0, 1), (59.0, 62.0, 1), (63.0, 75.0, 6), (75.0, 82.0, 1.4)]),
+    dict(vo='06', kind='phone', src='b06-iphone-bible.mp4', caption='It remembers.',
+         cuts=[(1.5, 13.0, 2.5), (29.0, 42.0, 3)]),
+    dict(vo='07', kind='phone', src='b07-iphone-continuity-take2.mp4', caption='Continuity,\nbuilt in.',
+         cuts=[(132.0, 135.0, 1), (164.0, 170.0, 1.5), (170.0, 188.0, 3)]),
+    dict(vo='08', kind='phone', src='b08-iphone-flame.mp4', caption="Prove it's yours.",
+         cuts=[(0.5, 10.0, 2), (42.0, 47.5, 2), (74.0, 82.8, 1.5)]),
+    dict(vo='09', kind='phone', src='b09-iphone-post-clean.mp4', caption="It asks.\nYou answer.\nIt's yours.",
+         cuts=[(3.0, 6.0, 1), (12.0, 20.0, 3), (58.0, 66.0, 2.5), (140.0, 166.0, 4), (210.0, 227.0, 4)]),
+    dict(vo='10', kind='split', src='b10-iphone-sync.mp4', cuts=[(6.0, 12.2, 1)], switch=4.4,
+         before='b10-laptop-before.jpg', after='b10-laptop-after.jpg', caption='Everywhere you write.'),
+    dict(vo='11', kind='card', card='end', secs=4.0),
+]
+
+
+def run(args):
+    subprocess.run(args, check=True)
+
+
+def probe_secs(path):
+    out = subprocess.run([FFPROBE, '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path],
+                         capture_output=True, text=True, check=True).stdout.strip()
+    return float(out)
+
+
+def vo_file(line):
+    found = sorted(glob.glob(f'{VO}/vo-{line}.*'))
+    return next((f for f in found if not f.endswith('.txt')), None)
+
+
+def font(path, size):
+    return ImageFont.truetype(path, size)
+
+
+def draw_lines(d, text, x, y, f, fill, gap=1.18):
+    for line in text.split('\n'):
+        d.text((x, y), line, font=f, fill=fill)
+        y += int(f.size * gap)
+    return y
+
+
+def wordmark(d, cx, cy, size):
+    soul, write = font(SCRIPT, int(size * 0.92)), font(SERIF, size)
+    ws, ww = d.textlength('Soul', font=soul), d.textlength('Write', font=write)
+    x = cx - (ws + ww + size * 0.12) / 2
+    d.text((x, cy - size * 0.55), 'Soul', font=soul, fill=ACCENT)
+    d.text((x + ws + size * 0.12, cy - size * 0.62), 'Write', font=write, fill=INK)
+
+
+def make_card(seg, path):
+    im = Image.new('RGB', (W, H), PAPER)
+    d = ImageDraw.Draw(im)
+    if seg['card'] == 'wordmark':
+        d.text((W / 2, H / 2 - 150), 'So we built', font=font(SANS, 44), fill=MUTED, anchor='mm')
+        wordmark(d, W / 2, H / 2 + 10, 150)
+    else:
+        wordmark(d, W / 2, H / 2 - 60, 140)
+        d.text((W / 2, H / 2 + 110), 'Keep your soul in the writing.', font=font(SANS, 44), fill=MUTED, anchor='mm')
+        d.text((W / 2, H / 2 + 190), 'soulwrite-three.vercel.app', font=font(SANS, 40), fill=ACCENT, anchor='mm')
+    im.save(path)
+
+
+def make_phone_bg(seg, path):
+    im = Image.new('RGB', (W, H), PAPER)
+    d = ImageDraw.Draw(im)
+    f = font(SERIF, 84)
+    lines = seg['caption'].split('\n')
+    y = H / 2 - len(lines) * f.size * 1.18 / 2
+    draw_lines(d, seg['caption'], 150, y, f, INK)
+    im.save(path)
+
+
+def make_split_bg(seg, path, still):
+    im = Image.new('RGB', (W, H), PAPER)
+    shot = Image.open(f'{RAW}/{still}').convert('RGB')
+    sw = 1180
+    shot = shot.resize((sw, int(shot.height * sw / shot.width)))
+    mask = Image.new('L', shot.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, shot.width, shot.height], 18, fill=255)
+    top = (H - shot.height) // 2 + 30
+    im.paste(shot, (90, top), mask)
+    d = ImageDraw.Draw(im)
+    d.text((90, top - 80), seg['caption'], font=font(SERIF, 56), fill=INK)
+    im.save(path)
+
+
+def make_caption(text, path):
+    f = font(SERIF, 64)
+    probe = ImageDraw.Draw(Image.new('RGBA', (1, 1)))
+    tw = int(probe.textlength(text, font=f))
+    im = Image.new('RGBA', (tw + 80, 120), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([0, 0, im.width, im.height], 24, fill=(21, 18, 14, 225))
+    d.text((40, 60), text, font=f, fill=PAPER, anchor='lm')
+    im.save(path)
+
+
+def phone_mask(path, w, h):
+    m = Image.new('L', (w, h), 0)
+    ImageDraw.Draw(m).rounded_rectangle([0, 0, w - 1, h - 1], 46, fill=255)
+    m.save(path)
+
+
+def cut_chain(cuts, scale):
+    parts, labels = [], []
+    for i, (a, b, sp) in enumerate(cuts):
+        parts.append(f'[1:v]trim=start={a}:end={b},setpts=(PTS-STARTPTS)/{sp},fps={FPS},{scale},setsar=1[c{i}]')
+        labels.append(f'[c{i}]')
+    parts.append(f'{"".join(labels)}concat=n={len(cuts)}:v=1:a=0[clip]')
+    return ';'.join(parts)
+
+
+def footage_secs(cuts):
+    return sum((b - a) / sp for a, b, sp in cuts)
+
+
+def render_segment(i, seg, target, out):
+    tmp = f'{WORK}/seg{i:02d}'
+    pad = f'tpad=stop_mode=clone:stop_duration={max(0.0, target - footage_secs(seg.get("cuts", [])) + 0.1)}'
+    if seg['kind'] == 'card':
+        make_card(seg, f'{tmp}-card.png')
+        run([FFMPEG, '-loglevel', 'error', '-y', '-loop', '1', '-t', str(target), '-i', f'{tmp}-card.png',
+             '-vf', f'fps={FPS},format=yuv420p,fade=in:st=0:d=0.4', '-c:v', 'libx264', '-crf', '18', out])
+        return
+    src = f'{RAW}/{seg["src"]}'
+    if seg['kind'] == 'screen':
+        make_caption(seg['caption'], f'{tmp}-cap.png')
+        cx, cy, cw = seg['crop']
+        chain = cut_chain(seg['cuts'], f'crop={cw}:{cw * 9 // 16}:{cx}:{cy},scale={W}:{H}')
+        filt = f'{chain};[clip]{pad}[v];[v][0:v]overlay=(W-w)/2:H-h-70,format=yuv420p[o]'
+        inputs = ['-loop', '1', '-i', f'{tmp}-cap.png', '-i', src]
+    elif seg['kind'] == 'phone':
+        make_phone_bg(seg, f'{tmp}-bg.png')
+        pw = round(PHONE_H * 1206 / 2622 / 2) * 2
+        phone_mask(f'{tmp}-mask.png', pw, PHONE_H)
+        chain = cut_chain(seg['cuts'], f'scale={pw}:{PHONE_H}')
+        filt = (f'{chain};[clip]{pad},format=rgba[p];[2:v]format=gray[m];[p][m]alphamerge[pm];'
+                f'[0:v][pm]overlay={W - pw - 220}:{(H - PHONE_H) // 2}:shortest=1,format=yuv420p[o]')
+        inputs = ['-loop', '1', '-i', f'{tmp}-bg.png', '-i', src, '-loop', '1', '-i', f'{tmp}-mask.png']
+    else:  # split: laptop still swaps from before to after while the phone plays
+        make_split_bg(seg, f'{tmp}-bg1.png', seg['before'])
+        make_split_bg(seg, f'{tmp}-bg2.png', seg['after'])
+        ph = 880
+        pw = round(ph * 1206 / 2622 / 2) * 2
+        phone_mask(f'{tmp}-mask.png', pw, ph)
+        chain = cut_chain(seg['cuts'], f'scale={pw}:{ph}')
+        filt = (f'{chain};[clip]{pad},format=rgba[p];[3:v]format=gray[m];[p][m]alphamerge[pm];'
+                f"[0:v][1:v]overlay=0:0:enable='gte(t,{seg['switch']})'[bg];"
+                f'[bg][pm]overlay={W - pw - 120}:{(H - ph) // 2 + 30}:shortest=1,format=yuv420p[o]')
+        inputs = ['-loop', '1', '-i', f'{tmp}-bg1.png', '-loop', '1', '-i', f'{tmp}-bg2.png', '-i', src,
+                  '-loop', '1', '-i', f'{tmp}-mask.png']
+        filt = filt.replace('[1:v]trim', '[2:v]trim')
+    run([FFMPEG, '-loglevel', 'error', '-y', *inputs, '-filter_complex', filt, '-map', '[o]', '-t', str(target),
+         '-r', str(FPS), '-c:v', 'libx264', '-crf', '18', '-pix_fmt', 'yuv420p', out])
+
+
+def main():
+    os.makedirs(WORK, exist_ok=True)
+    os.makedirs(OUT, exist_ok=True)
+    stills = '--stills' in sys.argv
+    plan, t = [], 0.0
+    for i, seg in enumerate(EDL):
+        vo = vo_file(seg['vo'])
+        vo_len = probe_secs(vo) if vo else 0.0
+        base = seg.get('secs') or footage_secs(seg['cuts'])
+        target = round(max(base, vo_len + 0.6), 2)
+        plan.append(dict(i=i, vo=vo, start=round(t, 2), secs=target))
+        t += target
+    print(json.dumps([dict(seg=p['i'], start=p['start'], secs=p['secs'], vo=os.path.basename(p['vo']) if p['vo'] else None) for p in plan], indent=1))
+    print(f'total {t:.1f}s')
+
+    files = []
+    for p, seg in zip(plan, EDL):
+        out = f'{WORK}/seg{p["i"]:02d}.mp4'
+        render_segment(p['i'], seg, p['secs'], out)
+        files.append(out)
+        if stills:
+            os.makedirs(f'{WORK}/stills', exist_ok=True)
+            run([FFMPEG, '-loglevel', 'error', '-y', '-ss', str(p['secs'] * 0.6), '-i', out, '-frames:v', '1',
+                 '-vf', 'scale=960:-2', f'{WORK}/stills/seg{p["i"]:02d}.png'])
+    if stills:
+        return
+
+    with open(f'{WORK}/list.txt', 'w') as fh:
+        fh.writelines(f"file '{f}'\n" for f in files)
+    silent = f'{WORK}/video.mp4'
+    run([FFMPEG, '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', f'{WORK}/list.txt', '-c', 'copy', silent])
+
+    # Audio: each VO line at its segment start, music under it.
+    inputs, filters, mix = ['-i', silent], [], []
+    n = 1
+    for p in plan:
+        if p['vo']:
+            inputs += ['-i', p['vo']]
+            ms = int((p['start'] + 0.25) * 1000)
+            filters.append(f'[{n}:a]aresample=48000,adelay={ms}|{ms},volume=1.0[v{n}]')
+            mix.append(f'[v{n}]')
+            n += 1
+    music = next(iter(sorted(glob.glob(f'{MUSIC}/*.mp3') + glob.glob(f'{MUSIC}/*.m4a') + glob.glob(f'{MUSIC}/*.wav'))), None)
+    final = f'{OUT}/soulwrite-launch.mp4'
+    if not mix and not music:
+        os.replace(silent, final)
+    else:
+        if mix:
+            filters.append(f'{"".join(mix)}amix=inputs={len(mix)}:normalize=0[vo]')
+        if music:
+            inputs += ['-i', music]
+            filters.append(f'[{n}:a]aresample=48000,atrim=0:{t},volume=0.22,afade=out:st={max(0, t - 3)}:d=3[mu]')
+            if mix:
+                filters.append('[vo]asplit[vo1][vo2];[mu][vo2]sidechaincompress=threshold=0.03:ratio=6:release=400[duck];[vo1][duck]amix=inputs=2:normalize=0[a]')
+            else:
+                filters.append('[mu]anull[a]')
+        else:
+            filters.append('[vo]anull[a]')
+        run([FFMPEG, '-loglevel', 'error', '-y', *inputs, '-filter_complex', ';'.join(filters), '-map', '0:v',
+             '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', final])
+    print('wrote', final)
+
+
+if __name__ == '__main__':
+    main()

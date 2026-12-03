@@ -23,9 +23,8 @@ Channel: "LinkedIn". The post starts empty. Chat interviews the author one quest
 
 | # | Time | Screen | VO (you) | On-screen type |
 |---|---|---|---|---|
-| 1 | 0:00-0:06 | Gemini web chat, new chat. Type: "Hey, remember the story we wrote last week?" | (silence, typing sounds) | none |
-| 2 | 0:06-0:10 | Gemini's real reply (it has no context in a new chat). Zoom on the reply. | "Every AI writer has the same problem." | **It forgot.** |
-| 3 | 0:10-0:20 | Paste a 6-paragraph story. Type: "I love this, but paragraph 3 isn't right. Make her angrier." Gemini returns a full rewrite. Split screen: before/after with changed words highlighted. | "You ask it to fix one paragraph. It rewrites all six." | **You asked for one paragraph.** then **It changed 41 words you liked.** (real count from the diff) |
+| 1-2 | 0:00-0:04 | Gemini, ¶ pasted in with the request. | "Every AI writer has the same problem." | **Every AI writer has the same problem.** |
+| 3 | 0:04-0:14 | Gemini's real reply: ¶3 rewritten at twice the length, invented details, an em dash, nothing tracked. | "You ask it to fix one paragraph. It doubles it, makes things up, and leaves you to paste it back in." | **You asked for one paragraph.** |
 | 4 | 0:20-0:24 | Hard cut to black. Music drops. Wordmark writes itself in. | "So we built SoulWrite." | Wordmark |
 | 5 | 0:24-0:36 | SoulWrite, Gull Rock project. Tap ¶7. Type "make her angrier." Proposal card shows only ¶7 with tracked changes. Swipe to keep. | "Pick the paragraph. Say what's wrong. Only that paragraph changes." | **One paragraph. Tracked changes. Your call.** |
 | 6 | 0:36-0:46 | Open the story bible. Scroll cards with Gemini images. Lock "Maren never cries in front of anyone" as Your angle. | "It remembers your characters, your world and your rules. Every chapter, every time." | **It remembers.** |
@@ -35,7 +34,7 @@ Channel: "LinkedIn". The post starts empty. Chat interviews the author one quest
 | 10 | 1:18-1:24 | Split screen, laptop left, iPhone right. Keep a proposal on the laptop. The phone shows it within a second, ochre wash and all, and its flame fills at the same moment. | "Write on your laptop. Pick it up on your phone. It's already there." | **Everywhere you write.** |
 | 11 | 1:24-1:30 | Wordmark, URL. Music out. | "SoulWrite. Keep your soul in the writing." | **soulwrite-three.vercel.app** |
 
-Beat 3 must show what Gemini actually does. If a take keeps the rest of the story intact, run it again with a fresh chat; if it never drifts, the line changes to match what it did. No faked screens.
+Recorded takes showed Gemini remembering the story in a new chat, so the "It forgot" beat was cut. Beat 3 must show what Gemini actually does. If a take keeps the rest of the story intact, run it again with a fresh chat; if it never drifts, the line changes to match what it did. No faked screens.
 
 ## Production
 
@@ -56,3 +55,9 @@ Default: a track from the YouTube Audio Library or Pixabay Music (free, no attri
 1. iPhone signed in, Gull Rock project open on chapter 2.
 2. Wi-Fi checked in the room; hotspot as backup.
 3. Show: tap a paragraph, ask for a change, keep it. Then refresh to show the resume.
+
+## Edit (built 2026-12-02)
+
+- `video/edit.py` holds the edit list and renders `video/out/soulwrite-launch.mp4` (about 95s). `--stills` renders one frame per segment for a quick look.
+- Voiceover: open `video/vo/recorder.html`, choose the `video/vo` folder, record each line. Each take saves as `vo-NN`. Rerun `edit.py`: every segment holds its last frame until its line ends.
+- Music: drop one track in `video/music/`. It plays under the VO and ducks while you talk.

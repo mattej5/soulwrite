@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SoulWrite VO</title>
+<style>
+  :root { --bg:#f6f1e8; --card:#fffdf8; --ink:#1e1b16; --muted:#6b6358; --accent:#9b5a12; --line:#e2d8c8; --rec:#b23a2a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 -apple-system, system-ui, sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:32px 20px 80px; }
+  h1 { font:600 28px/1.2 Georgia, serif; margin:0 0 6px; }
+  .bar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin:16px 0 28px; color:var(--muted); font-size:14px; }
+  button { font:inherit; border:1px solid var(--ink); background:var(--ink); color:#fff; border-radius:999px; padding:8px 16px; cursor:pointer; }
+  button.plain { background:transparent; color:var(--ink); border-color:var(--line); }
+  button.rec { background:var(--rec); border-color:var(--rec); }
+  button:disabled { opacity:.4; cursor:default; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px 20px; margin-bottom:14px; }
+  .card.active { border-color:var(--accent); box-shadow:0 0 0 3px #9b5a1222; }
+  .head { display:flex; justify-content:space-between; color:var(--muted); font-size:13px; margin-bottom:6px; }
+  .shot { color:var(--muted); font-size:13px; margin-bottom:10px; }
+  textarea { width:100%; border:0; background:transparent; font:22px/1.4 Georgia, serif; color:var(--ink); resize:none; outline:none; }
+  .row { display:flex; gap:8px; align-items:center; margin-top:10px; flex-wrap:wrap; }
+  .meta { font-size:13px; color:var(--muted); margin-left:auto; }
+  .over { color:var(--rec); }
+  .saved { color:#2f6b3d; }
+</style>
+</head>
+<body>
+<main>
+  <h1>SoulWrite voiceover</h1>
+  <div>One take per line. Edit a line before you record it if you want different words. Each take saves as its own file, so redo any line any time.</div>
+  <div class="bar">
+    <button id="folder">Choose the video/vo folder</button>
+    <span id="where">Takes download to your Downloads folder until you choose a folder.</span>
+  </div>
+  <div class="bar">Space: record or stop the selected line. Arrow keys: move between lines.</div>
+  <div id="list"></div>
+</main>
+<script>
+const LINES = [
+  { id: '02', secs: 4, shot: 'Gemini chat, the request goes in', text: 'Every AI writer has the same problem.' },
+  { id: '03', secs: 9, shot: 'Gemini hands back paragraph 3, twice as long', text: 'You ask it to fix one paragraph. It doubles it, makes things up, and leaves you to paste it back in.' },
+  { id: '04', secs: 3, shot: 'Black. Wordmark.', text: 'So we built SoulWrite.' },
+  { id: '05', secs: 10, shot: 'Tap ¶3, "make her angrier", tracked changes, Keep', text: "Pick the paragraph. Say what's wrong. Only that paragraph changes." },
+  { id: '06', secs: 8, shot: 'Story bible cards', text: 'It remembers your characters, your world and your rules. Every chapter, every time.' },
+  { id: '07', secs: 6, shot: 'Chat catches the step count in ¶15', text: 'And it tells you when you contradict yourself.' },
+  { id: '08', secs: 10, shot: 'Hand edit, your own cards, the flame fills', text: "And this is the part I care about. This flame is how much of this story is yours. Not the AI's. Yours." },
+  { id: '09', secs: 11, shot: 'LinkedIn post: questions, tap answers, draft, hook', text: "Posts work the same way. It doesn't write for you. It interviews you, one tap at a time, until the post has something only you could say." },
+  { id: '10', secs: 6, shot: 'Laptop and phone side by side', text: "Write on your laptop. Pick it up on your phone. It's already there." },
+  { id: '11', secs: 5, shot: 'Wordmark and URL', text: 'SoulWrite. Keep your soul in the writing.' },
+];
+
+let dir = null, stream = null, rec = null, chunks = [], current = 0, started = 0, timer = null;
+const takes = {};
+const list = document.getElementById('list');
+
+function render() {
+  list.innerHTML = '';
+  LINES.forEach((l, i) => {
+    const c = document.createElement('div');
+    c.className = 'card' + (i === current ? ' active' : '');
+    c.innerHTML = `<div class="head"><span>Line ${l.id}</span><span>aim for about ${l.secs}s</span></div>
+      <div class="shot">${l.shot}</div>
+      <textarea rows="2"></textarea>
+      <div class="row">
+        <button class="rec">Record</button>
+        <button class="plain" data-play ${takes[l.id] ? '' : 'disabled'}>Play</button>
+        <span class="meta"></span>
+      </div>`;
+    const ta = c.querySelector('textarea');
+    ta.value = l.text;
+    ta.oninput = () => { l.text = ta.value; };
+    c.onclick = (e) => { if (e.target.tagName !== 'TEXTAREA' && current !== i) { current = i; render(); } };
+    c.querySelector('.rec').onclick = (e) => { e.stopPropagation(); current = i; toggle(); };
+    c.querySelector('[data-play]').onclick = (e) => { e.stopPropagation(); new Audio(URL.createObjectURL(takes[l.id].blob)).play(); };
+    const meta = c.querySelector('.meta');
+    if (takes[l.id]) {
+      const t = takes[l.id];
+      meta.innerHTML = `<span class="${t.secs > l.secs + 1.5 ? 'over' : ''}">${t.secs.toFixed(1)}s</span> · <span class="saved">${t.where}</span>`;
+    }
+    list.appendChild(c);
+  });
+}
+
+async function toggle() {
+  const l = LINES[current];
+  const btn = list.children[current].querySelector('.rec');
+  if (rec && rec.state === 'recording') { rec.stop(); return; }
+  if (!stream) stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: false } });
+  chunks = [];
+  rec = new MediaRecorder(stream);
+  rec.ondataavailable = (e) => chunks.push(e.data);
+  rec.onstop = async () => {
+    clearInterval(timer);
+    const blob = new Blob(chunks, { type: rec.mimeType });
+    const secs = (performance.now() - started) / 1000;
+    const ext = rec.mimeType.includes('mp4') ? 'm4a' : 'webm';
+    const where = await save(`vo-${l.id}.${ext}`, blob, `vo-${l.id}.txt`, l.text);
+    takes[l.id] = { blob, secs, where };
+    render();
+  };
+  started = performance.now();
+  rec.start();
+  btn.textContent = 'Stop';
+  timer = setInterval(() => { btn.textContent = `Stop · ${((performance.now() - started) / 1000).toFixed(1)}s`; }, 100);
+}
+
+async function save(name, blob, textName, text) {
+  if (dir) {
+    for (const [n, b] of [[name, blob], [textName, new Blob([text])]]) {
+      const h = await dir.getFileHandle(n, { create: true });
+      const w = await h.createWritable(); await w.write(b); await w.close();
+    }
+    return `saved ${name}`;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  return `downloaded ${name}`;
+}
+
+document.getElementById('folder').onclick = async () => {
+  dir = await window.showDirectoryPicker({ mode: 'readwrite' });
+  document.getElementById('where').textContent = `Saving to ${dir.name}/`;
+};
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'TEXTAREA') return;
+  if (e.code === 'Space') { e.preventDefault(); toggle(); }
+  if (e.key === 'ArrowDown' && current < LINES.length - 1 && !(rec && rec.state === 'recording')) { current++; render(); }
+  if (e.key === 'ArrowUp' && current > 0 && !(rec && rec.state === 'recording')) { current--; render(); }
+});
+
+render();
+</script>
+</body>
+</html>
