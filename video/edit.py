@@ -36,8 +36,11 @@ EDL = [
          cuts=[(1.5, 13.0, 2.5), (29.0, 42.0, 3)]),
     dict(vo='07', kind='phone', src='b07-iphone-continuity-take2.mp4', caption='Continuity,\nbuilt in.',
          cuts=[(132.0, 135.0, 1), (164.0, 170.0, 1.5), (170.0, 188.0, 3)]),
-    dict(vo='08', kind='phone', src='b08-iphone-flame.mp4', caption="Prove it's yours.",
-         cuts=[(0.5, 10.0, 2), (42.0, 47.5, 2), (74.0, 82.8, 1.5)]),
+    # Edit and cards run fast, then the line plays over the flame: a cursor glides to it and clicks as the
+    # real tap opens the Soul modal. vo_at holds the line until the flame is on screen; fit=False keeps these speeds.
+    dict(vo='08', kind='phone', src='b08-iphone-flame.mp4', caption="Prove it's yours.", fit=False, vo_at=5.0,
+         cuts=[(0.5, 10.0, 3), (42.0, 47.5, 3), (77.0, 81.2, 1), (81.2, 82.8, 1)],
+         cursor=dict(frm=(600, 1500), to=(745, 280), t0=5.3, t1=8.5, click=9.25, hide=10.1)),
     dict(vo='09', kind='phone', src='b09-iphone-post-clean.mp4', caption="It asks.\nYou answer.\nIt's yours.",
          cuts=[(3.0, 6.0, 1), (12.0, 20.0, 3), (58.0, 66.0, 2.5), (140.0, 166.0, 4), (210.0, 227.0, 4)]),
     dict(vo='10', kind='split', src='b10-iphone-sync.mp4', cuts=[(6.0, 12.2, 1)], switch=4.4,
@@ -189,6 +192,24 @@ def make_mcp_bg(seg, path):
     im.save(path)
 
 
+def make_cursor(path):
+    # A macOS-style arrow, drawn at 2x and scaled down for clean edges.
+    im = Image.new('RGBA', (96, 128), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    arrow = [(6, 6), (6, 100), (30, 78), (46, 116), (62, 108), (46, 72), (80, 72)]
+    d.polygon(arrow, fill='white')
+    d.line(arrow + [arrow[0]], fill='black', width=6, joint='curve')
+    im.resize((48, 64), Image.LANCZOS).save(path)
+
+
+def make_ring(path):
+    im = Image.new('RGBA', (80, 80), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse([4, 4, 76, 76], outline=(224, 184, 101, 255), width=6)
+    d.ellipse([22, 22, 58, 58], fill=(224, 184, 101, 120))
+    im.save(path)
+
+
 def make_caption(text, path):
     f = font(SERIF, 64)
     probe = ImageDraw.Draw(Image.new('RGBA', (1, 1)))
@@ -246,8 +267,24 @@ def render_segment(i, seg, target, out):
             # The settled screen, captured right after the recording stopped, closes the shot.
             inputs += ['-loop', '1', '-t', '2', '-i', f'{RAW}/{seg["end_still"]}']
             chain = chain.replace('[clip]', '[clip0]') + f';[3:v]fps={FPS},scale={pw}:{PHONE_H},setsar=1[still];[clip0][still]concat=n=2:v=1:a=0[clip]'
+        px, py = W - pw - 220, (H - PHONE_H) // 2
         filt = (f'{chain};[clip]{pad},format=rgba[p];[2:v]format=gray[m];[p][m]alphamerge[pm];'
-                f'[0:v][pm]overlay={W - pw - 220}:{(H - PHONE_H) // 2}:shortest=1,format=yuv420p[o]')
+                f'[0:v][pm]overlay={px}:{py}:shortest=1,format=yuv420p[o]')
+        if seg.get('cursor'):
+            c = seg['cursor']
+            k = pw / 1206  # recording pixels to on-screen pixels
+            (x1, y1), (x2, y2) = [(px + a * k, py + b * k) for a, b in (c['frm'], c['to'])]
+            make_cursor(f'{tmp}-cursor.png')
+            make_ring(f'{tmp}-ring.png')
+            n = inputs.count('-i')
+            inputs += ['-loop', '1', '-i', f'{tmp}-cursor.png', '-loop', '1', '-i', f'{tmp}-ring.png']
+            e = f"(st(0,clip((t-{c['t0']})/{c['t1'] - c['t0']},0,1))*0+ld(0)*ld(0)*(3-2*ld(0)))"
+            # The cursor tip is its top-left pixel; the ring is centred on the tip.
+            filt = filt.replace(',format=yuv420p[o]', '[v0]')
+            filt += (f";[v0][{n}:v]overlay=x='{x1}+({x2 - x1})*{e}':y='{y1}+({y2 - y1})*{e}'"
+                     f":enable='between(t,{c['t0'] - 0.3},{c['hide']})'[v1]"
+                     f";[{n + 1}:v]format=rgba,fade=in:st={c['click']}:d=0.08:alpha=1,fade=out:st={c['click'] + 0.12}:d=0.35:alpha=1[rg]"
+                     f";[v1][rg]overlay={x2 - 40}:{y2 - 40}:enable='between(t,{c['click']},{c['click'] + 0.5})',format=yuv420p[o]")
     else:  # split: laptop still swaps from before to after while the phone plays
         make_split_bg(seg, f'{tmp}-bg1.png', seg['before'])
         make_split_bg(seg, f'{tmp}-bg2.png', seg['after'])
@@ -273,15 +310,16 @@ def main():
     for i, seg in enumerate(EDL):
         vo = vo_file(seg['vo'])
         vo_len = probe_secs(vo) if vo else 0.0
-        if vo and seg['kind'] in ('phone', 'mcp', 'screen'):
+        if vo and seg['kind'] in ('phone', 'mcp', 'screen') and seg.get('fit', True):
             # Fit the footage to the read: a shot ends about 1.2s after its line, playing up to 3x faster.
             have, want = footage_secs(seg['cuts']), vo_len + 1.2
             if have > want:
                 k = min(3.0, have / want)
                 seg['cuts'] = [(a, b, sp * k) for a, b, sp in seg['cuts']]
         base = seg.get('secs') or footage_secs(seg['cuts']) + (2 if seg.get('end_still') else 0)
-        target = round(max(base, vo_len + 0.6), 2)
-        plan.append(dict(i=i, vo=vo, start=round(t, 2), secs=target))
+        vo_at = seg.get('vo_at', 0.0)
+        target = round(max(base, vo_at + vo_len + (1.2 if vo_at else 0.6)), 2)
+        plan.append(dict(i=i, vo=vo, start=round(t, 2), secs=target, vo_at=vo_at))
         t += target
     print(json.dumps([dict(seg=p['i'], start=p['start'], secs=p['secs'], vo=os.path.basename(p['vo']) if p['vo'] else None) for p in plan], indent=1))
     print(f'total {t:.1f}s')
@@ -309,7 +347,7 @@ def main():
     for p in plan:
         if p['vo']:
             inputs += ['-i', p['vo']]
-            ms = int((p['start'] + 0.25) * 1000)
+            ms = int((p['start'] + p['vo_at'] + 0.25) * 1000)
             filters.append(f'[{n}:a]aresample=48000,adelay={ms}|{ms},volume=1.0[v{n}]')
             mix.append(f'[v{n}]')
             n += 1
