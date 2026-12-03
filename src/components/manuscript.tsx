@@ -3,7 +3,7 @@ import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, w
 
 import { InkLines } from '@/components/thinking';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { FlatList, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { ProposalCard } from '@/components/proposal';
 import { Button, Icon, icons } from '@/components/ui';
@@ -226,6 +226,7 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
       }}
       contentContainerStyle={[styles.list, compact && styles.listCompact]}
       keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       initialNumToRender={30}
       onViewableItemsChanged={viewable}
       viewabilityConfig={VIEWABILITY}
@@ -312,6 +313,8 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
               <Pressable
                 style={styles.body}
                 onPress={(e) => {
+                  // A tap outside the open editor ends the edit (iOS has no blur on tap, and Return splits).
+                  if (editing && editing !== item.id) return Keyboard.dismiss();
                   clearMark();
                   if (glow && item.kind === 'prose') onToggle(item.id);
                   else tap(item, e.timeStamp);
