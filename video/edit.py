@@ -41,6 +41,9 @@ EDL = [
     dict(vo='08', kind='phone', src='b08-iphone-flame.mp4', caption="Prove it's yours.", fit=False, vo_at=5.0,
          cuts=[(0.5, 10.0, 3), (42.0, 47.5, 3), (77.0, 81.2, 1), (81.2, 82.8, 1)],
          cursor=dict(frm=(600, 1500), to=(745, 280), t0=5.3, t1=8.5, click=9.25, hide=10.1)),
+    # Holds on the Soul modal so its counts are readable while the line says what raises them. Skipped until vo-08b exists.
+    dict(vo='08b', kind='phone', src='b08-iphone-flame.mp4', caption='The more of you,\nthe higher it climbs.', fit=False,
+         cuts=[(82.6, 82.8, 1)], optional=True),
     dict(vo='09', kind='phone', src='b09-iphone-post-clean.mp4', caption="It asks.\nYou answer.\nIt's yours.",
          cuts=[(3.0, 6.0, 1), (12.0, 20.0, 3), (58.0, 66.0, 2.5), (140.0, 166.0, 4), (210.0, 227.0, 4)]),
     dict(vo='10', kind='split', src='b10-iphone-sync.mp4', cuts=[(6.0, 12.2, 1)], switch=4.4,
@@ -307,6 +310,8 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     stills = '--stills' in sys.argv
     plan, t = [], 0.0
+    global EDL
+    EDL = [seg for seg in EDL if not seg.get('optional') or vo_file(seg['vo'])]
     for i, seg in enumerate(EDL):
         vo = vo_file(seg['vo'])
         vo_len = probe_secs(vo) if vo else 0.0
