@@ -32,6 +32,7 @@ Write:
 - `propose_rewrite(section_id, paragraph_ids, paragraphs[], intent, continuity_note?)`: a pending proposal over that span. The deterministic scan (em dashes, banned words) fills the bible check. The paid reviewer does not run.
 - `propose_insert(section_id, after_paragraph_id | null, paragraphs[], intent)`: new paragraphs at a spot. Null means the start of the section.
 - `keep_proposal`, `toss_proposal`, `undo_proposal`: the same functions the app calls.
+- Images (spec 17): `list_images`, `get_image` (read), `add_image`, `update_image`, `place_image` (write).
 - `suggest_cards(project_id, cards[])`: pending cards the author adds or dismisses in the bible.
 - `add_section(project_id, label, point?)`, `mark_posted(section_id, posted)`, `add_idea(body, kind?, project_id?)`, `update_idea(idea_id, body?, kind?, project_id?, archived?)`, `create_project(type, title)`, `save_checkpoint(project_id, label)` (spec 14; restore stays in the app).
 
@@ -40,7 +41,7 @@ Instructions sent with the server tell the client the house rules: no em dashes,
 ## Not in the MCP
 
 - Anything that calls SoulWrite's own model (chat, interview suggestions, Find a spot, extract the bible, continuity review). The outside AI is the model.
-- Deleting projects, sections or paragraphs. Undo covers mistakes; deletion stays in the app.
+- Deleting projects, sections, paragraphs or images. Undo covers mistakes; deletion stays in the app.
 - Voice edits and account settings.
 
 ## Data

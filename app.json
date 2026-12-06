@@ -41,6 +41,13 @@
         }
       ],
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "SoulWrite uses your photos so you can add images to your story.",
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-speech-recognition",
         {
           "microphonePermission": "SoulWrite uses the microphone when you tap the mic to dictate a message.",

@@ -4,7 +4,8 @@ import { AppState } from 'react-native';
 import { extractBible } from './ai';
 import { supabase } from './supabase';
 import type { CardKind } from './templates';
-import type { BibleCard, CardHistory, CardUpdate, Paragraph, Project, Revision, Section } from './types';
+import { removeFiles } from './images';
+import type { BibleCard, CardHistory, CardUpdate, ImageKind, Paragraph, ParagraphMedia, Project, Revision, Section, StoryImage } from './types';
 
 const PAGE = 1000;
 const GAP = 1024;
@@ -20,7 +21,7 @@ async function fetchParagraphs(sectionIds: string[]): Promise<Paragraph[]> {
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await db()
       .from('paragraphs')
-      .select('id, section_id, position, kind, body, version, updated_at')
+      .select('id, section_id, position, kind, body, media, version, updated_at')
       .in('section_id', sectionIds)
       .order('section_id')
       .order('position')
@@ -31,18 +32,19 @@ async function fetchParagraphs(sectionIds: string[]): Promise<Paragraph[]> {
   }
 }
 
-type Loaded = { project: Project; sections: Section[]; cards: BibleCard[]; paragraphs: Paragraph[]; revisions: Revision[]; kept: string[] };
+type Loaded = { project: Project; sections: Section[]; cards: BibleCard[]; paragraphs: Paragraph[]; revisions: Revision[]; kept: string[]; images: StoryImage[] };
 
 async function loadProject(projectId: string): Promise<Loaded | { error: string }> {
   try {
-    const [p, s, c, r, k] = await Promise.all([
+    const [p, s, c, r, k, im] = await Promise.all([
       db().from('projects').select('*').eq('id', projectId).single(),
       db().from('sections').select('*').eq('project_id', projectId).order('position'),
       db().from('bible_cards').select('*').eq('project_id', projectId).order('created_at'),
       db().from('revisions').select('*').eq('project_id', projectId).in('status', ['pending', 'stale']).order('created_at'),
       db().from('revisions').select('result_ids').eq('project_id', projectId).eq('status', 'kept'),
+      db().from('story_images').select('*').eq('project_id', projectId).order('created_at'),
     ]);
-    for (const x of [p, s, c, r, k]) if (x.error) throw x.error;
+    for (const x of [p, s, c, r, k, im]) if (x.error) throw x.error;
     const sections = s.data as Section[];
     return {
       project: p.data as Project,
@@ -50,6 +52,7 @@ async function loadProject(projectId: string): Promise<Loaded | { error: string 
       cards: c.data as BibleCard[],
       revisions: r.data as Revision[],
       kept: (k.data as { result_ids: string[] }[]).flatMap((x) => x.result_ids),
+      images: im.data as StoryImage[],
       paragraphs: await fetchParagraphs(sections.map((x) => x.id)),
     };
   } catch (e) {
@@ -112,6 +115,13 @@ type WorkspaceState = {
   renameSection: (id: string, label: string) => Promise<void>;
   updateSection: (id: string, patch: Partial<Pick<Section, 'label' | 'point' | 'posted_at' | 'hook_id'>>) => Promise<void>;
   deleteSection: (id: string) => Promise<void>;
+  images: StoryImage[];
+  addImage: (img: { kind: ImageKind; section_id: string | null; path: string; title: string | null; alt: string; width: number | null; height: number | null }) => Promise<StoryImage | null>;
+  updateImage: (id: string, patch: { title: string | null; alt: string }) => Promise<void>;
+  // Removes the library entry, its file, and any place it sits in a chapter.
+  deleteImage: (id: string) => Promise<void>;
+  // Art goes into a chapter as an image paragraph after `afterId` (null: the start).
+  placeImage: (image: StoryImage, sectionId: string, afterId: string | null) => Promise<Paragraph | null>;
   addCard: (card: NewCard) => Promise<void>;
   updateCard: (id: string, patch: Partial<BibleCard>) => Promise<void>;
   deleteCard: (id: string) => Promise<void>;
@@ -159,6 +169,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
   const [paragraphs, setParagraphs] = useState<Paragraph[]>([]);
   const [cards, setCards] = useState<BibleCard[]>([]);
   const [revisions, setRevisions] = useState<Revision[]>([]);
+  const [images, setImages] = useState<StoryImage[]>([]);
   const [cardUpdates, setCardUpdates] = useState<CardUpdate[]>([]);
   const [freshCards, setFreshCards] = useState<Set<string>>(new Set());
   const [keptIds, setKeptIds] = useState<Set<string>>(new Set());
@@ -179,6 +190,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
       setRevisions(r.revisions);
       setKeptIds(new Set(r.kept));
       setParagraphs(r.paragraphs);
+      setImages(r.images);
     }
     setLoading(false);
   }, []);
@@ -219,12 +231,13 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
         }
         const row = e.new as Paragraph;
         if (!sectionIds.current.has(row.section_id)) return;
-        const p: Paragraph = { id: row.id, section_id: row.section_id, position: row.position, kind: row.kind, body: row.body, version: row.version, updated_at: row.updated_at };
+        const p: Paragraph = { id: row.id, section_id: row.section_id, position: row.position, kind: row.kind, body: row.body, media: row.media, version: row.version, updated_at: row.updated_at };
         setParagraphs((ps) => (ps.some((x) => x.id === p.id) ? ps.map((x) => (x.id === p.id ? p : x)) : [...ps, p]));
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'revisions', filter: byProject }, soon)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'bible_cards', filter: byProject }, soon)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'sections', filter: byProject }, soon)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'story_images', filter: byProject }, soon)
       .subscribe();
     const app = AppState.addEventListener('change', (state) => state === 'active' && reload());
     return () => {
@@ -268,7 +281,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
   );
 
   const insertParagraphs = useCallback(
-    (sectionId: string, afterId: string | null, bodies: string[]) =>
+    (sectionId: string, afterId: string | null, bodies: string[], image?: ParagraphMedia) =>
       guard(async () => {
         let list = bySection.get(sectionId) ?? [];
         const idx = afterId ? list.findIndex((p) => p.id === afterId) : -1;
@@ -287,11 +300,11 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
           : lo === null ? hi! - GAP * (n - i)
           : hi === null ? lo + GAP * (i + 1)
           : lo + ((hi - lo) * (i + 1)) / (n + 1);
-        const rows = bodies.map((body, i) => ({ section_id: sectionId, position: at(i), body }));
+        const rows = bodies.map((body, i) => ({ section_id: sectionId, position: at(i), body, ...(image ? { kind: 'image' as const, media: image } : {}) }));
         const { data, error } = await db()
           .from('paragraphs')
           .insert(rows)
-          .select('id, section_id, position, kind, body, version, updated_at');
+          .select('id, section_id, position, kind, body, media, version, updated_at');
         if (error) throw error;
         setParagraphs((ps) => [...ps, ...(data as Paragraph[])]);
         return data as Paragraph[];
@@ -316,8 +329,8 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
       guard(async () => {
         const { data, error } = await db()
           .from('paragraphs')
-          .insert({ id: p.id, section_id: p.section_id, position: p.position, kind: p.kind, body: p.body })
-          .select('id, section_id, position, kind, body, version, updated_at')
+          .insert({ id: p.id, section_id: p.section_id, position: p.position, kind: p.kind, body: p.body, media: p.media ?? null })
+          .select('id, section_id, position, kind, body, media, version, updated_at')
           .single();
         if (error) throw error;
         setParagraphs((ps) => [...ps, data as Paragraph]);
@@ -364,12 +377,83 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
   const deleteSection = useCallback(
     (id: string) =>
       guard(async () => {
+        const files = images.filter((i) => i.section_id === id).map((i) => i.path);
         setSections((ss) => ss.filter((s) => s.id !== id));
         setParagraphs((ps) => ps.filter((p) => p.section_id !== id));
+        setImages((is) => is.filter((i) => i.section_id !== id));
         const { error } = await db().from('sections').delete().eq('id', id);
         if (error) throw error;
+        await removeFiles(files);
       }, undefined),
-    [guard],
+    [guard, images],
+  );
+
+  const addImage = useCallback(
+    (img: { kind: ImageKind; section_id: string | null; path: string; title: string | null; alt: string; width: number | null; height: number | null }) =>
+      guard(async () => {
+        const { data, error } = await db()
+          .from('story_images')
+          .insert({ ...img, project_id: projectId })
+          .select('*')
+          .single();
+        if (error) {
+          await removeFiles([img.path]);
+          throw error;
+        }
+        setImages((is) => [...is, data as StoryImage]);
+        return data as StoryImage;
+      }, null),
+    [guard, projectId],
+  );
+
+  const updateImage = useCallback(
+    (id: string, patch: { title: string | null; alt: string }) =>
+      guard(async () => {
+        setImages((is) => is.map((i) => (i.id === id ? { ...i, ...patch } : i)));
+        const { error } = await db().from('story_images').update(patch).eq('id', id);
+        if (error) throw error;
+        // Placed copies carry the alt text and caption with them.
+        const placed = paragraphs.filter((p) => p.kind === 'image' && p.media?.image_id === id);
+        for (const p of placed) {
+          const media = { ...p.media!, alt: patch.alt, caption: patch.title ?? undefined };
+          setParagraphs((ps) => ps.map((x) => (x.id === p.id ? { ...x, media } : x)));
+          const { error: e } = await db().from('paragraphs').update({ media }).eq('id', p.id);
+          if (e) throw e;
+        }
+      }, undefined),
+    [guard, paragraphs],
+  );
+
+  const deleteImage = useCallback(
+    (id: string) =>
+      guard(async () => {
+        const img = images.find((i) => i.id === id);
+        if (!img) return;
+        setImages((is) => is.filter((i) => i.id !== id));
+        setParagraphs((ps) => ps.filter((p) => !(p.kind === 'image' && p.media?.image_id === id)));
+        const { error: pe } = await db().from('paragraphs').delete().eq('media->>image_id', id);
+        if (pe) throw pe;
+        const { error } = await db().from('story_images').delete().eq('id', id);
+        if (error) throw error;
+        await removeFiles([img.path]);
+      }, undefined),
+    [guard, images],
+  );
+
+  const placeImage = useCallback(
+    async (image: StoryImage, sectionId: string, afterId: string | null) => {
+      const media: ParagraphMedia = {
+        path: image.path,
+        alt: image.alt,
+        caption: image.title ?? undefined,
+        width: image.width ?? undefined,
+        height: image.height ?? undefined,
+        image_id: image.id,
+      };
+      const [p] = await insertParagraphs(sectionId, afterId, [''], media);
+      return p ?? null;
+    },
+    [insertParagraphs],
   );
 
   const addCard = useCallback(
@@ -533,6 +617,11 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
     renameSection,
     updateSection,
     deleteSection,
+    images,
+    addImage,
+    updateImage,
+    deleteImage,
+    placeImage,
     addCard,
     updateCard,
     deleteCard,

@@ -24,7 +24,7 @@ const NAMED_MAX = 150; // paragraphs the author names by number in other section
 const WEAK = 0.3; // below this cosine similarity, nothing counts as close (text-embedding-3-small; tuned in testing)
 const PAGE = 1000;
 
-export type Para = { id: string; section_id: string; position: number; kind: string; body: string; version: number };
+export type Para = { id: string; section_id: string; position: number; kind: string; body: string; version: number; media?: { alt?: string; caption?: string; image_id?: string } | null };
 type Section = { id: string; label: string; variant_group: string | null; is_default_variant: boolean; point?: string | null };
 type Card = { kind: string; subject: string | null; body: string; author_owned: boolean; thread_state: string | null };
 
@@ -68,7 +68,7 @@ export async function allParagraphs(supabase: SupabaseClient, sectionIds: string
     const data = await fail<Para[]>(
       supabase
         .from('paragraphs')
-        .select('id, section_id, position, kind, body, version')
+        .select('id, section_id, position, kind, body, media, version')
         .in('section_id', sectionIds)
         .order('section_id')
         .order('position')

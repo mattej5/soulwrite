@@ -37,14 +37,34 @@ export type Section = {
 
 export type ParagraphKind = 'prose' | 'break' | 'note' | 'image';
 
+// An image paragraph: art placed in the text. image_id points back at the story_images row.
+export type ParagraphMedia = { path: string; alt: string; caption?: string; width?: number; height?: number; image_id?: string };
+
 export type Paragraph = {
   id: string;
   section_id: string;
   position: number;
   kind: ParagraphKind;
   body: string;
+  media?: ParagraphMedia | null;
   version: number;
   updated_at: string;
+};
+
+export type ImageKind = 'heading' | 'reference' | 'art';
+
+export type StoryImage = {
+  id: string;
+  project_id: string;
+  section_id: string | null;
+  kind: ImageKind;
+  path: string;
+  title: string | null;
+  alt: string;
+  width: number | null;
+  height: number | null;
+  source: 'app' | 'mcp';
+  created_at: string;
 };
 
 export type CardStatus = 'active' | 'pending' | 'dismissed' | 'archived';

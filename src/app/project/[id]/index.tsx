@@ -4,6 +4,7 @@ import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleShee
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BiblePanel, kindLabel } from '@/components/bible';
+import { ImagesPanel } from '@/components/images';
 import { ChatPanel } from '@/components/chat';
 import { Manuscript } from '@/components/manuscript';
 import { SoulMeter } from '@/components/soul-meter';
@@ -33,7 +34,7 @@ export default function Workspace() {
   // Links from Ideas: open a section, scroll to a paragraph, or place an idea after a paragraph.
   const params = useLocalSearchParams<{ section?: string; focus?: string; place?: string; after?: string; hook?: string }>();
   const [sectionId, setSectionId] = useState<string | null>(params.section || null);
-  const [panel, setPanel] = useState<'chat' | 'bible'>('chat');
+  const [panel, setPanel] = useState<'chat' | 'bible' | 'images'>('chat');
   const [picker, setPicker] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [toast, setToast] = useState<{ text: string; action?: string; onAction?: () => void } | null>(null);
@@ -355,6 +356,7 @@ export default function Workspace() {
       highlight={highlight}
       hook={shortPost ? { id: hookId, mode: hookMode, count: hookCount, over: Boolean(platform.cutoff && hookText.length > platform.cutoff), onWriteOwn: writeOwnHook } : undefined}
       glow={Boolean(suggestion && liveSelected.length)}
+      headingImage={!shortPost}
       onDecided={(r, action) =>
         setToast({
           text: action === 'keep' ? 'Proposal kept.' : 'Proposal tossed.',
@@ -394,6 +396,9 @@ export default function Workspace() {
           label="History"
           onPress={() => router.push(`/project/${project.id}/history${current ? `?section=${current.id}` : ''}`)}
         />
+        {!regular ? (
+          <IconButton icon={icons.images} label="Images" onPress={() => router.push(`/project/${project.id}/images${current ? `?section=${current.id}` : ''}`)} />
+        ) : null}
         {!regular ? (
           <Pressable
             accessibilityRole="button"
@@ -485,9 +490,12 @@ export default function Workspace() {
             <View style={styles.panelTabs} accessibilityRole="tablist">
               <Chip label="Chat" selected={panel === 'chat'} onPress={() => setPanel('chat')} />
               <Chip label={pendingCards ? `Bible (${pendingCards})` : 'Bible'} selected={panel === 'bible'} onPress={() => setPanel('bible')} />
+              <Chip label="Images" selected={panel === 'images'} onPress={() => setPanel('images')} />
             </View>
             {panel === 'bible' ? (
               <BiblePanel sectionId={current?.id ?? null} />
+            ) : panel === 'images' ? (
+              <ImagesPanel sectionId={current?.id ?? null} />
             ) : current ? (
               <ChatPanel projectId={project.id} sectionId={current.id} selectedIds={span.map((p) => p.id)} onRevision={arrived} onRangeSuggestion={suggested} onShowRevision={showRevision}
                 onOpenBible={openBible}

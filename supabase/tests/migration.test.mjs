@@ -133,6 +133,24 @@ const imgRev = (await one(A, `insert into revisions (project_id, section_id, sou
   values ($1, $2, 'anchor', array[$3]::uuid[], jsonb_build_object($3::text, $4::int), '[{"body":"x"}]') returning id`, [proj, sec, img.id, img.version])).id;
 ok((await one(A, 'select keep_revision($1) r', [imgRev])).r.reason === 'image_in_range', 'keep refuses ranges with images');
 
+// Story images: heading needs a section and is unique per section; alt text required; other owners cannot see them
+let badHeading = false;
+try { await as(A, `insert into story_images (project_id, kind, path, alt) values ($1, 'heading', 'a/b.jpg', 'x')`, [proj]); } catch { badHeading = true; }
+ok(badHeading, 'heading image without a section rejected');
+await as(A, `insert into story_images (project_id, section_id, kind, path, alt) values ($1, $2, 'heading', 'a/b.jpg', 'A gate')`, [proj, sec]);
+let dupHeading = false;
+try { await as(A, `insert into story_images (project_id, section_id, kind, path, alt) values ($1, $2, 'heading', 'a/c.jpg', 'Another gate')`, [proj, sec]); } catch { dupHeading = true; }
+ok(dupHeading, 'one heading image per section');
+let noAlt = false;
+try { await as(A, `insert into story_images (project_id, kind, path, alt) values ($1, 'reference', 'a/d.jpg', '  ')`, [proj]); } catch { noAlt = true; }
+ok(noAlt, 'story image without alt text rejected');
+await as(A, `insert into story_images (project_id, kind, path, alt, title) values ($1, 'reference', 'a/e.jpg', 'A map of the coast', 'The Reach')`, [proj]);
+ok((await one(A, `select count(*)::int c from story_images where project_id = $1`, [proj])).c === 2, 'author sees their story images');
+ok((await one(B, `select count(*)::int c from story_images`)).c === 0, 'other authors see none');
+let foreign = false;
+try { await as(B, `insert into story_images (project_id, kind, path, alt) values ($1, 'art', 'a/f.jpg', 'x')`, [proj]); } catch { foreign = true; }
+ok(foreign, 'cannot add images to another author\'s project');
+
 // Variants: two sections share a group
 const g = '33333333-3333-3333-3333-333333333333';
 await as(A, `insert into sections (project_id, position, label, variant_group, variant_label, is_default_variant) values ($1, 10, 'Ch 10A', $2, 'Path A', true), ($1, 11, 'Ch 10B', $2, 'Path B', false)`, [proj, g]);

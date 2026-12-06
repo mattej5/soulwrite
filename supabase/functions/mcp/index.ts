@@ -17,15 +17,17 @@ const INSTRUCTIONS = `SoulWrite is the author's writing workspace. You act for t
 - Paragraphs are numbered ¶1, ¶2... across the whole project. Refer to them that way. Ids are for tool calls only.
 - Writing goes in as a proposal (propose_rewrite, propose_insert). The author keeps or tosses it. Use keep_proposal only when the author tells you to keep it.
 - Never use em dashes. Never use the author's banned words (get_voice). Never contradict a locked card ("your angle") or a canon rule.
-- Write in the author's voice, not yours. Short, concrete, specific.`;
+- Write in the author's voice, not yours. Short, concrete, specific.
+- The author keeps three kinds of images: chapter headings (one per chapter), references (maps, floor plans, family trees) and art (a character, a scene). list_images shows them; get_image lets you see one. Every image needs a plain description (alt text) of what it shows.`;
 
 const CARD_KINDS = ['premise', 'character', 'canon_rule', 'style_rule', 'negative_constraint', 'world_fact', 'thread'] as const;
 const IDEA_KINDS = ['line', 'hook', 'scene', 'twist', 'image', 'post', 'article'] as const;
 const PROJECT_TYPES = ['novel', 'article', 'script', 'short_post'] as const;
 const SECTION_LABEL: Record<(typeof PROJECT_TYPES)[number], string> = { novel: 'Chapter 1', article: 'Section 1', script: 'Segment 1', short_post: 'Untitled post' };
 
-const text = (value: unknown) => ({ content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] });
-const fail = (message: string) => ({ content: [{ type: 'text' as const, text: message }], isError: true });
+type Result = { content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[]; isError?: boolean };
+const text = (value: unknown): Result => ({ content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] });
+const fail = (message: string): Result => ({ content: [{ type: 'text' as const, text: message }], isError: true });
 
 async function rows<T>(q: PromiseLike<{ data: T | null; error: { message: string } | null }>): Promise<T> {
   const { data, error } = await q;
@@ -58,14 +60,75 @@ async function banned(db: SupabaseClient) {
   return v?.banned_words ?? [];
 }
 
-const line = (p: Para, n: number | undefined) => (p.kind === 'prose' ? `¶${n ?? '?'} [${p.id}] ${p.body}` : `(${p.kind}) [${p.id}] ${p.body}`);
+const line = (p: Para, n: number | undefined) =>
+  p.kind === 'prose'
+    ? `¶${n ?? '?'} [${p.id}] ${p.body}`
+    : p.kind === 'image'
+      ? `(image) [${p.id}] ${p.media?.alt ?? ''}${p.media?.caption ? ` (caption: ${p.media.caption})` : ''}`
+      : `(${p.kind}) [${p.id}] ${p.body}`;
+
+// docs/specs/17-images.md
+const BUCKET = 'story-media';
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const IMAGE_KINDS = ['heading', 'reference', 'art'] as const;
+const GAP = 1024;
+type StoryImage = { id: string; project_id: string; section_id: string | null; kind: string; path: string; title: string | null; alt: string; width: number | null; height: number | null; source: string; created_at: string };
+
+// Type and size from the file's own bytes; the declared content type is not trusted.
+function sniff(b: Uint8Array): { mime: string; ext: string; width: number | null; height: number | null } | null {
+  const u16 = (i: number) => (b[i] << 8) | b[i + 1];
+  const u32 = (i: number) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+  const le16 = (i: number) => b[i] | (b[i + 1] << 8);
+  const ascii = (i: number, n: number) => String.fromCharCode(...b.slice(i, i + n));
+  if (b.length > 24 && ascii(1, 3) === 'PNG') return { mime: 'image/png', ext: 'png', width: u32(16), height: u32(20) };
+  if (b.length > 10 && ascii(0, 3) === 'GIF') return { mime: 'image/gif', ext: 'gif', width: le16(6), height: le16(8) };
+  if (b.length > 4 && b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) { i++; continue; }
+      const m = b[i + 1];
+      if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) return { mime: 'image/jpeg', ext: 'jpg', width: u16(i + 7), height: u16(i + 5) };
+      i += 2 + u16(i + 2);
+    }
+    return { mime: 'image/jpeg', ext: 'jpg', width: null, height: null };
+  }
+  if (b.length > 30 && ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') {
+    const kind = ascii(12, 4);
+    if (kind === 'VP8X') return { mime: 'image/webp', ext: 'webp', width: 1 + (b[24] | (b[25] << 8) | (b[26] << 16)), height: 1 + (b[27] | (b[28] << 8) | (b[29] << 16)) };
+    if (kind === 'VP8 ') return { mime: 'image/webp', ext: 'webp', width: le16(26) & 0x3fff, height: le16(28) & 0x3fff };
+    if (kind === 'VP8L') return { mime: 'image/webp', ext: 'webp', width: 1 + (le16(21) & 0x3fff), height: 1 + (((le16(22) >> 6) | (b[24] << 10)) & 0x3fff) };
+    return { mime: 'image/webp', ext: 'webp', width: null, height: null };
+  }
+  return null;
+}
+
+const base64 = (b: Uint8Array) => {
+  let s = '';
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+
+// Public https hosts only: no localhost, no IP literals, no redirects.
+async function fetchImage(url: string): Promise<Uint8Array> {
+  const u = new URL(url);
+  const host = u.hostname.toLowerCase();
+  if (u.protocol !== 'https:' || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') || /^[\d.]+$/.test(host) || host.includes(':')) {
+    throw new Error('source_url must be a public https address.');
+  }
+  const res = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`Could not download that image (${res.status}).`);
+  if (Number(res.headers.get('content-length') ?? 0) > MAX_IMAGE_BYTES) throw new Error('That image is over 10 MB.');
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.length > MAX_IMAGE_BYTES) throw new Error('That image is over 10 MB.');
+  return bytes;
+}
 
 function register(server: McpServer, db: SupabaseClient) {
   const tool = <S extends z.ZodType>(
     name: string,
     description: string,
     inputSchema: S,
-    run: (args: z.infer<S>) => Promise<ReturnType<typeof text>>,
+    run: (args: z.infer<S>) => Promise<Result>,
     readOnly = false,
   ) =>
     server.registerTool(name, { description, inputSchema, annotations: { readOnlyHint: readOnly } }, async (args: z.infer<S>) => {
@@ -236,6 +299,50 @@ function register(server: McpServer, db: SupabaseClient) {
         db.from('continuity_notes').select('section_id, kind, note').eq('project_id', project_id).eq('dismissed', false),
       );
       return text(notes.length ? notes : 'No open notes.');
+    },
+    true,
+  );
+
+  tool(
+    'list_images',
+    "The author's images for a project: chapter headings (one per chapter), references (maps and the like) and art (characters, scenery). Art may also be placed in a chapter. Filter by kind or section.",
+    z.object({ project_id: z.string().uuid(), kind: z.enum(IMAGE_KINDS).optional(), section_id: z.string().uuid().optional() }),
+    async ({ project_id, kind, section_id }) => {
+      let q = db.from('story_images').select('id, section_id, kind, title, alt, width, height, source, created_at').eq('project_id', project_id).order('created_at');
+      if (kind) q = q.eq('kind', kind);
+      if (section_id) q = q.eq('section_id', section_id);
+      const list = await rows<Pick<StoryImage, 'id' | 'section_id' | 'kind' | 'title' | 'alt' | 'width' | 'height' | 'source' | 'created_at'>[]>(q);
+      const { sections, bySection } = await loadProject(db, project_id);
+      const label = new Map(sections.map((s) => [s.id, s.label]));
+      const placed = new Map<string, string[]>();
+      for (const [sid, paras] of bySection) {
+        for (const p of paras) {
+          const id = p.media?.image_id;
+          if (p.kind === 'image' && id) placed.set(id, [...(placed.get(id) ?? []), label.get(sid) ?? sid]);
+        }
+      }
+      return text(list.length ? list.map((i) => ({ ...i, chapter: i.section_id ? label.get(i.section_id) : undefined, placed_in: placed.get(i.id) })) : 'No images yet.');
+    },
+    true,
+  );
+
+  tool(
+    'get_image',
+    'See one of the author\'s images. Returns the picture and its title and description.',
+    z.object({ image_id: z.string().uuid() }),
+    async ({ image_id }) => {
+      const img = await rows<StoryImage | null>(db.from('story_images').select('*').eq('id', image_id).maybeSingle());
+      if (!img) return fail('No image with that id.');
+      const { data, error } = await db.storage.from(BUCKET).download(img.path);
+      if (error || !data) return fail('Could not open that image file.');
+      const bytes = new Uint8Array(await data.arrayBuffer());
+      const kind = sniff(bytes);
+      return {
+        content: [
+          { type: 'text', text: JSON.stringify({ id: img.id, kind: img.kind, title: img.title, alt: img.alt, width: img.width, height: img.height }) },
+          ...(kind ? [{ type: 'image' as const, data: base64(bytes), mimeType: kind.mime }] : []),
+        ],
+      };
     },
     true,
   );
@@ -418,6 +525,96 @@ function register(server: McpServer, db: SupabaseClient) {
       const { data, error } = await db.rpc('create_checkpoint', { p_project: project_id, p_label: label });
       if (error) return fail(error.message);
       return text({ checkpoint_id: data });
+    },
+  );
+
+  tool(
+    'add_image',
+    'Add an image to a project. Give the file as source_url (a public https link) or data_base64 (JPEG, PNG, WebP or GIF, up to 10 MB). kind: "heading" is a chapter\'s heading image (needs section_id; a chapter has one, and the author replaces it in SoulWrite), "reference" is a map, plan or similar, "art" is a picture of a character or scene. alt is a plain description of what the image shows and is required.',
+    z.object({
+      project_id: z.string().uuid(),
+      kind: z.enum(IMAGE_KINDS),
+      section_id: z.string().uuid().optional(),
+      alt: z.string().trim().min(1).max(1000),
+      title: z.string().trim().max(200).optional(),
+      source_url: z.string().url().optional(),
+      data_base64: z.string().max(14_500_000).optional(),
+    }),
+    async ({ project_id, kind, section_id, alt, title, source_url, data_base64 }) => {
+      if (!source_url === !data_base64) return fail('Give exactly one of source_url or data_base64.');
+      if (kind === 'heading' && !section_id) return fail('A heading image needs a section_id.');
+      const project = await rows<{ owner_id: string } | null>(db.from('projects').select('owner_id').eq('id', project_id).maybeSingle());
+      if (!project) return fail('No project with that id.');
+      if (section_id) {
+        if ((await projectOfSection(db, section_id)) !== project_id) return fail('That section is not in that project.');
+        if (kind === 'heading') {
+          const have = await rows<{ id: string }[]>(db.from('story_images').select('id').eq('section_id', section_id).eq('kind', 'heading'));
+          if (have.length) return fail('That chapter already has a heading image. The author replaces it in SoulWrite.');
+        }
+      }
+      const bytes = source_url ? await fetchImage(source_url) : Uint8Array.from(atob(data_base64!), (c) => c.charCodeAt(0));
+      if (bytes.length > MAX_IMAGE_BYTES) return fail('That image is over 10 MB.');
+      const file = sniff(bytes);
+      if (!file) return fail('That file is not a JPEG, PNG, WebP or GIF image.');
+      const path = `${project.owner_id}/${project_id}/${crypto.randomUUID()}.${file.ext}`;
+      const up = await db.storage.from(BUCKET).upload(path, bytes, { contentType: file.mime });
+      if (up.error) return fail(up.error.message);
+      const { data, error } = await db
+        .from('story_images')
+        .insert({ project_id, section_id: section_id ?? null, kind, path, title: title || null, alt, width: file.width, height: file.height, source: 'mcp' })
+        .select('id')
+        .single();
+      if (error) {
+        await db.storage.from(BUCKET).remove([path]);
+        return fail(error.message);
+      }
+      return text({ image_id: data.id, status: 'added: it shows in the author\'s Images list' });
+    },
+  );
+
+  tool(
+    'update_image',
+    "Change an image's title or description (alt text). Only the fields given change. Copies placed in a chapter follow.",
+    z.object({ image_id: z.string().uuid(), title: z.string().trim().max(200).nullable().optional(), alt: z.string().trim().min(1).max(1000).optional() }),
+    async ({ image_id, title, alt }) => {
+      const patch: { title?: string | null; alt?: string } = {};
+      if (title !== undefined) patch.title = title || null;
+      if (alt !== undefined) patch.alt = alt;
+      if (!Object.keys(patch).length) return fail('Nothing to change.');
+      const img = await rows<StoryImage | null>(db.from('story_images').update(patch).eq('id', image_id).select('*').maybeSingle());
+      if (!img) return fail('No image with that id.');
+      const placed = await rows<{ id: string; media: Record<string, unknown> }[]>(db.from('paragraphs').select('id, media').eq('media->>image_id', image_id));
+      for (const p of placed) {
+        await rows(db.from('paragraphs').update({ media: { ...p.media, alt: img.alt, caption: img.title ?? undefined } }).eq('id', p.id));
+      }
+      return text({ id: img.id, title: img.title, alt: img.alt });
+    },
+  );
+
+  tool(
+    'place_image',
+    'Put an art image into a chapter, after a paragraph (or at the start when after_paragraph_id is null). The author can remove it from the chapter in SoulWrite.',
+    z.object({ image_id: z.string().uuid(), section_id: z.string().uuid(), after_paragraph_id: z.string().uuid().nullable() }),
+    async ({ image_id, section_id, after_paragraph_id }) => {
+      const img = await rows<StoryImage | null>(db.from('story_images').select('*').eq('id', image_id).maybeSingle());
+      if (!img) return fail('No image with that id.');
+      if (img.kind !== 'art') return fail('Only art images go into the text. Headings and references stay in their own place.');
+      if ((await projectOfSection(db, section_id)) !== img.project_id) return fail('That section is not in the image\'s project.');
+      let list = await rows<{ id: string; position: number }[]>(db.from('paragraphs').select('id, position').eq('section_id', section_id).order('position'));
+      let idx = after_paragraph_id ? list.findIndex((p) => p.id === after_paragraph_id) : -1;
+      if (after_paragraph_id && idx < 0) return fail('That paragraph is not in that section.');
+      if (list[idx + 1] && idx >= 0 && list[idx + 1].position - list[idx].position < 1e-6) {
+        const { error } = await db.rpc('renumber_section', { s: section_id });
+        if (error) return fail(error.message);
+        list = await rows<{ id: string; position: number }[]>(db.from('paragraphs').select('id, position').eq('section_id', section_id).order('position'));
+        idx = list.findIndex((p) => p.id === after_paragraph_id);
+      }
+      const lo = idx >= 0 ? list[idx].position : null;
+      const hi = list[idx + 1]?.position ?? null;
+      const position = lo === null && hi === null ? GAP : lo === null ? hi! - GAP : hi === null ? lo + GAP : (lo + hi) / 2;
+      const media = { path: img.path, alt: img.alt, caption: img.title ?? undefined, width: img.width ?? undefined, height: img.height ?? undefined, image_id: img.id };
+      const p = await rows<{ id: string }>(db.from('paragraphs').insert({ section_id, position, kind: 'image', body: '', media }).select('id').single());
+      return text({ paragraph_id: p.id, status: 'placed' });
     },
   );
 

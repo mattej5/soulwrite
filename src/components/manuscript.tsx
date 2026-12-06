@@ -2,9 +2,10 @@ import * as Haptics from 'expo-haptics';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { InkLines } from '@/components/thinking';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { FlatList, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
+import { HeadingImage, InlineImage, useAddImage } from '@/components/images';
 import { ProposalCard } from '@/components/proposal';
 import { Button, Icon, icons } from '@/components/ui';
 import { useProseStyle } from '@/lib/reading';
@@ -36,6 +37,8 @@ type Props = {
   hook?: { id: string | null; mode: boolean; count: string | null; over: boolean; onWriteOwn: () => void };
   onDecided: (r: Revision, action: 'keep' | 'toss') => void;
   onRedo: (r: Revision) => void;
+  // Chapter heading image slot above the text (not for short posts).
+  headingImage?: boolean;
   // Scrolled to the top of the screen once, without animation, when the author comes back.
   resumeParagraphId?: string | null;
   onTopParagraph?: (id: string) => void;
@@ -79,14 +82,15 @@ function layout(paragraphs: Paragraph[], revisions: Revision[]): Item[] {
 
 const DOUBLE_TAP_MS = 300;
 
-export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onToggle, focusRevisionId, focusParagraphId, glow, highlight = null, marked, markKey, drafting = null, hook, onDecided, onRedo, resumeParagraphId = null, onTopParagraph }: Props) {
-  const { bySection, numbers, saveParagraph, insertParagraphs, deleteParagraph, revisions, keepRevision, tossRevision, keptIds } = useWorkspace();
+export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onToggle, focusRevisionId, focusParagraphId, glow, highlight = null, marked, markKey, drafting = null, hook, onDecided, onRedo, headingImage = false, resumeParagraphId = null, onTopParagraph }: Props) {
+  const { bySection, numbers, saveParagraph, insertParagraphs, deleteParagraph, revisions, keepRevision, tossRevision, keptIds, placeImage } = useWorkspace();
   const paragraphs = useMemo(() => bySection.get(sectionId) ?? [], [bySection, sectionId]);
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const lastTap = useRef<{ id: string; at: number } | null>(null);
   const compact = useWindowDimensions().width < breakpoints.regular;
   const list = useRef<FlatList<Item>>(null);
+  const addArt = useAddImage('art', null, (img) => placeImage(img, sectionId, paragraphs[paragraphs.length - 1]?.id ?? null));
 
   const open = useMemo(() => revisions.filter((r) => r.section_id === sectionId && (r.status === 'pending' || r.status === 'stale')), [revisions, sectionId]);
   const items = useMemo(() => layout(paragraphs, open), [paragraphs, open]);
@@ -209,8 +213,11 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
 
   if (!paragraphs.length && !open.length && !hook?.mode) {
     return (
-      <View style={styles.empty}>
-        <Button label="Start typing" onPress={startTyping} />
+      <View>
+        {headingImage ? <HeadingImage sectionId={sectionId} /> : null}
+        <View style={styles.empty}>
+          <Button label="Start typing" onPress={startTyping} />
+        </View>
       </View>
     );
   }
@@ -232,7 +239,9 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
       onViewableItemsChanged={viewable}
       viewabilityConfig={VIEWABILITY}
       ListHeaderComponent={
-        drafting && drafting.after === null ? (
+        <>
+        {headingImage ? <HeadingImage sectionId={sectionId} /> : null}
+        {drafting && drafting.after === null ? (
           <InkLines label={drafting.label} />
         ) : hook?.mode && !(hook.id && byId.has(hook.id)) ? (
           <View style={styles.noHook}>
@@ -240,13 +249,21 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
             <Text style={styles.noHookText}>No hook yet. Pick one from chat, or write your own.</Text>
             <Button label="Write my own" onPress={hook.onWriteOwn} style={{ alignSelf: 'flex-start' }} />
           </View>
-        ) : undefined
+        ) : null}
+        </>
       }
       ListFooterComponent={
-        <Pressable accessibilityRole="button" onPress={startTyping} style={({ pressed }) => [styles.add, pressed && { opacity: 0.7 }]}>
-          <Icon name={icons.add} size={18} color={colors.accent} />
-          <Text style={styles.addText}>Paragraph</Text>
-        </Pressable>
+        <View style={styles.footer}>
+          <Pressable accessibilityRole="button" onPress={startTyping} style={({ pressed }) => [styles.add, pressed && { opacity: 0.7 }]}>
+            <Icon name={icons.add} size={18} color={colors.accent} />
+            <Text style={styles.addText}>Paragraph</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={addArt.start} style={({ pressed }) => [styles.add, pressed && { opacity: 0.7 }]}>
+            <Icon name={icons.add} size={18} color={colors.accent} />
+            <Text style={styles.addText}>Image</Text>
+          </Pressable>
+          {addArt.dialog}
+        </View>
       }
       renderItem={({ item: it }) => {
         if (it.type === 'rev') {
@@ -299,7 +316,9 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
             {/* The wash lives outside the editor swap so the burn-off plays after the edit is saved. */}
             <View style={styles.bodyWrap}>
             {item.kind === 'prose' ? <InkWash kept={keptIds.has(item.id) && item.version === 1} /> : null}
-            {editing === item.id ? (
+            {item.kind === 'image' ? (
+              <InlineImage paragraphId={item.id} />
+            ) : editing === item.id ? (
               <Editor
                 paragraph={item}
                 compact={compact}
@@ -322,13 +341,13 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
                 }}
                 // Editing needs two quick taps, which a screen reader cannot send: it gets an Edit action instead.
                 accessibilityRole="button"
-                accessibilityActions={item.kind === 'image' ? undefined : [{ name: 'edit', label: 'Edit' }]}
+                accessibilityActions={[{ name: 'edit', label: 'Edit' }]}
                 onAccessibilityAction={(e) => {
                   if (e.nativeEvent.actionName === 'edit') setEditing(item.id);
                 }}
                 accessibilityHint={[
                   keptIds.has(item.id) && item.version === 1 ? 'Kept from a proposal. Not edited yet.' : '',
-                  glow ? (on ? 'Removes it from the range.' : 'Adds it to the range.') : item.kind === 'image' ? '' : 'Use the Edit action to edit.',
+                  glow ? (on ? 'Removes it from the range.' : 'Adds it to the range.') : 'Use the Edit action to edit.',
                 ]
                   .filter(Boolean)
                   .join(' ')}>
@@ -458,9 +477,24 @@ function Editor({ paragraph, compact, onSplit, onEmptyBackspace, onDone }: Edito
   const prose = useProseStyle(compact);
   const [text, setText] = useState(paragraph.body);
   const handled = useRef(false);
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const [grown, setGrown] = useState(0);
+
+  // The box is as tall as its text, so the whole paragraph shows and nothing scrolls inside it.
+  // Web: a textarea does not grow by itself. Measure it from its own scrollHeight after every change.
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const el = input.current as unknown as HTMLTextAreaElement | null;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [text, prose.fontSize, prose.lineHeight]);
 
   return (
     <TextInput
+      ref={input}
+      scrollEnabled={false}
+      onContentSizeChange={(e) => setGrown(e.nativeEvent.contentSize.height)}
       autoFocus
       multiline
       value={text}
@@ -482,7 +516,7 @@ function Editor({ paragraph, compact, onSplit, onEmptyBackspace, onDone }: Edito
       onBlur={() => {
         if (!handled.current) onDone(text);
       }}
-      style={[styles.prose, prose, styles.editor, paragraph.kind === 'note' && styles.note]}
+      style={[styles.prose, prose, styles.editor, paragraph.kind === 'note' && styles.note, Platform.OS !== 'web' && grown ? { height: grown + 2 * space.xs + 2 } : null]}
     />
   );
 }
@@ -545,7 +579,6 @@ const styles = StyleSheet.create({
   note: { fontStyle: 'italic', paddingLeft: space.lg, borderLeftWidth: 2, borderLeftColor: colors.line, color: colors.ink2 },
   break: { textAlign: 'center', fontSize: 18, letterSpacing: 6, color: colors.muted, paddingVertical: space.md },
   editor: {
-    flex: 1,
     marginVertical: space.xs,
     paddingHorizontal: space.md,
     paddingVertical: space.xs,
@@ -573,9 +606,9 @@ const styles = StyleSheet.create({
     gap: space.xs,
     alignSelf: 'flex-start',
     minHeight: 44,
-    marginLeft: 48,
     marginTop: space.md,
     paddingRight: space.md,
   },
+  footer: { flexDirection: 'row', flexWrap: 'wrap', marginLeft: 48, gap: space.md },
   addText: { fontFamily: fonts.sansMedium, fontSize: 15, color: colors.accent },
 });

@@ -35,6 +35,7 @@ export const icons = {
   history: { ios: 'clock.arrow.circlepath', android: 'history', web: 'history' },
   copy: { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' },
   posted: { ios: 'checkmark.circle', android: 'check_circle', web: 'check_circle' },
+  images: { ios: 'photo.on.rectangle', android: 'photo_library', web: 'photo_library' },
   unposted: { ios: 'circle', android: 'radio_button_unchecked', web: 'radio_button_unchecked' },
 } satisfies Record<string, IconName>;
 
