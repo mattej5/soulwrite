@@ -42,7 +42,13 @@ Edge Function secrets, set with `npx supabase secrets set NAME=value`. The AI fe
 
 ## Grader access
 
-Without a row in `ai_access`, an account can write and edit but the AI is off. To switch it on, run this in the Supabase SQL editor after the account has signed in once:
+Without AI access, an account can write and edit but the AI is off. To give someone access before they sign in, add their email to the invite list in the Supabase SQL editor:
+
+```sql
+insert into ai_invites (email, note) values ('<grader email, lower case>', 'grader');
+```
+
+When that person signs in with the same email (magic link), AI access turns on at once. The email must be confirmed by the link, so no one else can claim the invite. To switch someone on after they have already signed in, run:
 
 ```sql
 insert into ai_access (user_id, note)

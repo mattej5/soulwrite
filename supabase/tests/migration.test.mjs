@@ -10,7 +10,7 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
 
 await db.exec(`
   create schema auth;
-  create table auth.users (id uuid primary key);
+  create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz);
   create function auth.uid() returns uuid language sql stable as
     $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   insert into auth.users values ('${A}'), ('${B}');
@@ -357,6 +357,22 @@ ok(after.calls === 2 && after.i === 125, 'ai_tokens adds tokens without counting
   ok((await fn(`select public_contents($1) c`, [slug])).c === null, 'turning the link off hides the story');
   await as(A, `delete from paragraphs where id = $1`, [para]);
   ok((await as(A, `select count(*)::int n from paragraph_comments`)).rows[0].n === 0, 'deleting a paragraph removes its responses');
+}
+
+// AI invites: an invited email gets ai_access when its owner signs in.
+{
+  await db.exec(`reset role; update auth.users set email = 'Prof@School.edu', email_confirmed_at = null where id = '${B}'`);
+  await db.exec(`reset role; insert into ai_invites (email, note) values ('prof@school.edu', 'grader')`);
+  await as(B, 'select ensure_user_setup()');
+  ok((await one(B, 'select count(*)::int c from ai_access')).c === 0, 'an unconfirmed email is not given AI access');
+  await db.exec(`reset role; update auth.users set email_confirmed_at = now() where id = '${B}'`);
+  await as(B, 'select ensure_user_setup()');
+  ok((await one(B, `select note from ai_access`)).note === 'grader', 'an invited, confirmed email gets AI access on sign-in (any letter case)');
+  await as(B, 'select ensure_user_setup()');
+  ok((await one(B, 'select count(*)::int c from ai_access')).c === 1, 'claiming twice changes nothing');
+  await db.exec('reset role');
+  ok((await db.query(`select count(*)::int c from ai_access where note = 'grader'`)).rows[0].c === 1, 'only the invited account was given access');
+  ok((await as(A, 'select * from ai_invites')).rows.length === 0, 'signed-in users cannot read the invite list');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');

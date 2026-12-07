@@ -79,6 +79,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setupDoneFor.current = uid;
     supabase.rpc('ensure_user_setup').then(({ error }) => {
       if (error) console.warn('ensure_user_setup failed', error.message);
+      // An invite may have just turned AI on.
+      forgetAiAccess();
     });
   }, [session?.user.id]);
 
