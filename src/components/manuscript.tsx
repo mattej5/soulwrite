@@ -2,10 +2,10 @@ import * as Haptics from 'expo-haptics';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { InkLines } from '@/components/thinking';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { FlatList, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { FlatList, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 
-import { HeadingImage, InlineImage, useAddImage } from '@/components/images';
+import { HeadingImage, InlineImage, useAddImage, type ImageDrag } from '@/components/images';
 import { ProposalCard } from '@/components/proposal';
 import { Button, Icon, icons } from '@/components/ui';
 import { useProseStyle } from '@/lib/reading';
@@ -82,8 +82,33 @@ function layout(paragraphs: Paragraph[], revisions: Revision[]): Item[] {
 
 const DOUBLE_TAP_MS = 300;
 
+// Dragging an image between paragraphs: each row reports where it sits, and the dragged row rides above the rest.
+type CellCtx = { dragId: string | null; register: (id: string, y: number, h: number) => void };
+const Cells = createContext<CellCtx>({ dragId: null, register: () => {} });
+
+type CellProps = { item: Item; style?: StyleProp<ViewStyle>; onLayout?: (e: LayoutChangeEvent) => void; children?: React.ReactNode; onFocusCapture?: ViewProps['onFocusCapture'] };
+
+function Cell({ item, style, onLayout, children, onFocusCapture }: CellProps) {
+  const { dragId, register } = useContext(Cells);
+  const id = item.type === 'p' ? item.p.id : null;
+  return (
+    <View
+      onFocusCapture={onFocusCapture}
+      style={[style, id !== null && id === dragId && { zIndex: 100 }]}
+      onLayout={(e: LayoutChangeEvent) => {
+        if (id) register(id, e.nativeEvent.layout.y, e.nativeEvent.layout.height);
+        onLayout?.(e);
+      }}>
+      {children}
+    </View>
+  );
+}
+
+const EDGE = 90;
+const SCROLL_STEP = 14;
+
 export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onToggle, focusRevisionId, focusParagraphId, glow, highlight = null, marked, markKey, drafting = null, hook, onDecided, onRedo, headingImage = false, resumeParagraphId = null, onTopParagraph }: Props) {
-  const { bySection, numbers, saveParagraph, insertParagraphs, deleteParagraph, revisions, keepRevision, tossRevision, keptIds, placeImage } = useWorkspace();
+  const { bySection, numbers, saveParagraph, insertParagraphs, deleteParagraph, moveParagraph, revisions, keepRevision, tossRevision, keptIds, placeImage } = useWorkspace();
   const paragraphs = useMemo(() => bySection.get(sectionId) ?? [], [bySection, sectionId]);
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -91,6 +116,97 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
   const compact = useWindowDimensions().width < breakpoints.regular;
   const list = useRef<FlatList<Item>>(null);
   const addArt = useAddImage('art', null, (img) => placeImage(img, sectionId, paragraphs[paragraphs.length - 1]?.id ?? null));
+
+  // Image drag. `dropAfter` is the paragraph the image would sit after (null: the start; undefined: not dragging).
+  const cells = useRef(new Map<string, { y: number; h: number }>());
+  const scrollY = useRef(0);
+  const viewH = useRef(0);
+  const drag = useRef<{ id: string; centerY: number; scroll0: number; dy: number } | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropAfter, setDropAfter] = useState<string | null | undefined>(undefined);
+  const dropRef = useRef<string | null | undefined>(undefined);
+  const scroller = useRef<ReturnType<typeof setInterval> | null>(null);
+  const cellCtx = useMemo<CellCtx>(() => ({ dragId, register: (id, y, h) => cells.current.set(id, { y, h }) }), [dragId]);
+
+  const target = useCallback(() => {
+    const d = drag.current;
+    if (!d) return;
+    const pointer = d.centerY + d.dy + (scrollY.current - d.scroll0);
+    let after: string | null = null;
+    let seen = false;
+    for (const p of paragraphs) {
+      if (p.id === d.id) continue;
+      const c = cells.current.get(p.id);
+      if (!c) {
+        if (seen) break;
+        after = p.id;
+      } else if (c.y + c.h / 2 < pointer) {
+        seen = true;
+        after = p.id;
+      } else break;
+    }
+    if (after !== dropRef.current) {
+      dropRef.current = after;
+      setDropAfter(after);
+    }
+  }, [paragraphs]);
+
+  const dragApi = useMemo<ImageDrag>(
+    () => ({
+      onStart: (id) => {
+        const c = cells.current.get(id);
+        if (!c) return;
+        drag.current = { id, centerY: c.y + c.h / 2, scroll0: scrollY.current, dy: 0 };
+        dropRef.current = undefined;
+        setDragId(id);
+        // Near the top or bottom edge of the list, keep scrolling so the image can travel further than one screen.
+        scroller.current = setInterval(() => {
+          const d = drag.current;
+          if (!d) return;
+          const at = d.centerY + d.dy + (scrollY.current - d.scroll0) - scrollY.current;
+          const delta = at < EDGE ? -SCROLL_STEP : at > viewH.current - EDGE ? SCROLL_STEP : 0;
+          if (!delta) return;
+          const next = Math.max(0, scrollY.current + delta);
+          scrollY.current = next;
+          list.current?.scrollToOffset({ offset: next, animated: false });
+          target();
+        }, 16);
+      },
+      onMove: (_id, dy) => {
+        if (!drag.current) return;
+        drag.current.dy = dy;
+        target();
+      },
+      onEnd: (id) => {
+        if (scroller.current) clearInterval(scroller.current);
+        scroller.current = null;
+        const to = dropRef.current;
+        drag.current = null;
+        dropRef.current = undefined;
+        setDragId(null);
+        setDropAfter(undefined);
+        if (to !== undefined) moveParagraph(id, to);
+      },
+      onStep: (id, dir) => {
+        const i = paragraphs.findIndex((p) => p.id === id);
+        const j = i + dir;
+        if (i < 0 || j < 0 || j >= paragraphs.length) return;
+        // Up: after the paragraph two above (or the start). Down: after the paragraph below.
+        moveParagraph(id, dir < 0 ? (paragraphs[i - 2]?.id ?? null) : paragraphs[j].id);
+      },
+      canStep: (id, dir) => {
+        const i = paragraphs.findIndex((p) => p.id === id);
+        return i >= 0 && i + dir >= 0 && i + dir < paragraphs.length;
+      },
+    }),
+    [paragraphs, moveParagraph, target],
+  );
+  useEffect(
+    () => () => {
+      if (scroller.current) clearInterval(scroller.current);
+    },
+    [],
+  );
 
   const open = useMemo(() => revisions.filter((r) => r.section_id === sectionId && (r.status === 'pending' || r.status === 'stale')), [revisions, sectionId]);
   const items = useMemo(() => layout(paragraphs, open), [paragraphs, open]);
@@ -223,10 +339,16 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
   }
 
   return (
-    <View style={{ flex: 1 }}>
+    <Cells.Provider value={cellCtx}>
+    <View style={{ flex: 1 }} onLayout={(e) => (viewH.current = e.nativeEvent.layout.height)}>
     <FlatList
       ref={list}
       data={items}
+      extraData={dragId}
+      CellRendererComponent={Cell}
+      onScroll={(e) => (scrollY.current = e.nativeEvent.contentOffset.y)}
+      scrollEventThrottle={16}
+      scrollEnabled={dragId === null}
       keyExtractor={(it) => (it.type === 'p' ? it.p.id : `rev-${it.r.id}`)}
       onScrollToIndexFailed={(info) => {
         list.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
@@ -241,6 +363,7 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
       ListHeaderComponent={
         <>
         {headingImage ? <HeadingImage sectionId={sectionId} /> : null}
+        {dropAfter === null ? <View style={styles.drop} /> : null}
         {drafting && drafting.after === null ? (
           <InkLines label={drafting.label} />
         ) : hook?.mode && !(hook.id && byId.has(hook.id)) ? (
@@ -317,7 +440,7 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
             <View style={styles.bodyWrap}>
             {item.kind === 'prose' ? <InkWash kept={keptIds.has(item.id) && item.version === 1} /> : null}
             {item.kind === 'image' ? (
-              <InlineImage paragraphId={item.id} />
+              <InlineImage paragraphId={item.id} drag={dragApi} />
             ) : editing === item.id ? (
               <Editor
                 paragraph={item}
@@ -357,6 +480,7 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
             )}
             </View>
           </View>
+          {dropAfter === item.id ? <View style={styles.drop} /> : null}
           {drafting && drafting.after === item.id ? <InkLines label={drafting.label} /> : null}
           </View>
         );
@@ -364,6 +488,7 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
     />
     <Fingerprint paragraphs={paragraphs} keptIds={keptIds} numbers={numbers} onGo={goTo} />
     </View>
+    </Cells.Provider>
   );
 }
 
@@ -528,6 +653,7 @@ const styles = StyleSheet.create({
   hookRow: { borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: space.sm, marginBottom: space.sm },
   noHook: { marginLeft: 48, marginVertical: space.md, gap: space.sm, padding: space.lg, borderRadius: radius.card, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.glowRing },
   noHookText: { fontFamily: fonts.sans, fontSize: 15, color: colors.ink2 },
+  drop: { height: 4, marginLeft: 48, marginVertical: space.xs, borderRadius: 2, backgroundColor: colors.accent },
   strip: { position: 'absolute', top: space.xl, bottom: space.xl, right: 6, width: 6 },
   tick: { position: 'absolute', left: 0, right: 0, borderRadius: 2 },
   tickWritten: { backgroundColor: colors.lineStrong },

@@ -299,5 +299,65 @@ ok(after.calls === 2 && after.i === 125, 'ai_tokens adds tokens without counting
   ok(back.point === 'Hiring is a writing problem' && back.posted, 'restore brings back the point and posted date');
 }
 
+// Public reading (spec 18): readers react and comment without an account; the author controls what they see.
+{
+  await db.exec(`grant usage on schema public to anon; grant execute on function public_contents(text), public_react(text, uuid, text, text), public_comment(text, uuid, text, text, text), public_delete_comment(uuid, text) to anon;`);
+  const asAnon = async (sql, params) => {
+    await db.exec(`reset role; set request.jwt.claim.sub = ''; set role anon;`);
+    return db.query(sql, params);
+  };
+  const fn = async (sql, params) => (await asAnon(sql, params)).rows[0];
+  const novel = await one(A, `insert into projects (type, title) values ('novel', 'Public') returning id, public_slug`);
+  const c1 = (await one(A, `insert into sections (project_id, position, label) values ($1, 1, 'One') returning id`, [novel.id])).id;
+  const c2 = (await one(A, `insert into sections (project_id, position, label) values ($1, 2, 'Two') returning id`, [novel.id])).id;
+  const para = (await one(A, `insert into paragraphs (section_id, position, body) values ($1, 1, 'First.') returning id`, [c1])).id;
+  const para2 = (await one(A, `insert into paragraphs (section_id, position, body) values ($1, 1, 'Second.') returning id`, [c2])).id;
+  const key = 'reader-key-0123456789';
+  const slug = novel.public_slug;
+  ok(/^[0-9a-f]{16}$/.test(slug), 'a project gets a link slug');
+  ok((await fn(`select public_contents($1) c`, [slug])).c === null, 'a private project has no public contents');
+  await as(A, `update projects set is_public = true where id = $1`, [novel.id]);
+  ok((await fn(`select public_contents($1) c`, [slug])).c.sections.length === 0, 'public, but no chapter is ready: nothing to read');
+  await as(A, `update sections set ready_at = now() where id = $1`, [c1]);
+  const contents = (await fn(`select public_contents($1) c`, [slug])).c;
+  ok(contents.sections.length === 1 && contents.sections[0].id === c1, 'only ready chapters are listed');
+  ok((await fn(`select public_react($1, $2, $3, 'heart') r`, [slug, para, key])).r === true, 'a reader reacts without an account');
+  ok((await fn(`select public_react($1, $2, $3, 'heart') r`, [slug, para, key])).r === false, 'the same emoji again takes it back');
+  await fn(`select public_react($1, $2, $3, 'fire')`, [slug, para, key]);
+  let refused = false;
+  try { await fn(`select public_react($1, $2, $3, 'heart')`, [slug, para2, key]); } catch { refused = true; }
+  ok(refused, 'no reacting on a chapter that is not ready');
+  refused = false;
+  try { await fn(`select public_react($1, $2, $3, 'poop')`, [slug, para, key]); } catch { refused = true; }
+  ok(refused, 'only the fixed emoji are accepted');
+  const made = (await fn(`select public_comment($1, $2, $3, '  ', ' Loved this. ') c`, [slug, para, key])).c;
+  ok(made.name === 'Reader' && made.body === 'Loved this.', 'a comment is trimmed and gets a default name');
+  refused = false;
+  try { await fn(`select public_comment($1, $2, $3, 'x', '   ')`, [slug, para, key]); } catch { refused = true; }
+  ok(refused, 'an empty comment is refused');
+  let denied2 = false;
+  try { await asAnon(`select count(*) from paragraph_comments`); } catch { denied2 = true; }
+  ok(denied2, 'anon cannot read the comments table');
+  ok((await as(B, `select * from paragraph_comments`)).rows.length === 0, 'another author sees no comments');
+  const mine = await as(A, `select * from paragraph_comments where project_id = $1`, [novel.id]);
+  ok(mine.rows.length === 1, 'the author reads comments on their story');
+  ok((await as(A, `select count(*)::int n from paragraph_reactions`)).rows[0].n === 1, 'the author reads reactions on their story');
+  await fn(`select public_delete_comment($1, $2)`, [made.id, 'someone-else-0123456789']);
+  ok((await as(A, `select count(*)::int n from paragraph_comments`)).rows[0].n === 1, "a reader cannot delete another reader's comment");
+  await fn(`select public_delete_comment($1, $2)`, [made.id, key]);
+  ok((await as(A, `select count(*)::int n from paragraph_comments`)).rows[0].n === 0, 'a reader deletes their own comment');
+  for (let i = 0; i < 10; i++) await fn(`select public_comment($1, $2, $3, 'r', 'x')`, [slug, para, key]);
+  refused = false;
+  try { await fn(`select public_comment($1, $2, $3, 'r', 'x')`, [slug, para, key]); } catch { refused = true; }
+  ok(refused, 'comments are rate limited per reader');
+  let closed = false;
+  try { await asAnon(`select public_chapter($1, $2, $3)`, [slug, c1, key]); } catch { closed = true; }
+  ok(closed, 'public_chapter is closed to anon (only the edge function reads it)');
+  await as(A, `update projects set is_public = false where id = $1`, [novel.id]);
+  ok((await fn(`select public_contents($1) c`, [slug])).c === null, 'turning the link off hides the story');
+  await as(A, `delete from paragraphs where id = $1`, [para]);
+  ok((await as(A, `select count(*)::int n from paragraph_comments`)).rows[0].n === 0, 'deleting a paragraph removes its responses');
+}
+
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

@@ -51,6 +51,7 @@ function RootStack() {
       </Stack.Protected>
       <Stack.Screen name="auth/callback" />
       <Stack.Screen name="oauth/consent" />
+      <Stack.Screen name="read/[slug]" />
     </Stack>
   );
 }

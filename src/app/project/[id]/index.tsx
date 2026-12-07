@@ -5,6 +5,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { BiblePanel, kindLabel } from '@/components/bible';
 import { ImagesPanel } from '@/components/images';
+import { ShareDialog } from '@/components/share';
 import { ChatPanel } from '@/components/chat';
 import { Manuscript } from '@/components/manuscript';
 import { SoulMeter } from '@/components/soul-meter';
@@ -36,6 +37,7 @@ export default function Workspace() {
   const [sectionId, setSectionId] = useState<string | null>(params.section || null);
   const [panel, setPanel] = useState<'chat' | 'bible' | 'images'>('chat');
   const [picker, setPicker] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [toast, setToast] = useState<{ text: string; action?: string; onAction?: () => void } | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -396,6 +398,7 @@ export default function Workspace() {
           label="History"
           onPress={() => router.push(`/project/${project.id}/history${current ? `?section=${current.id}` : ''}`)}
         />
+        <IconButton icon={icons.share} label="Share" onPress={() => setSharing(true)} />
         {!regular ? (
           <IconButton icon={icons.images} label="Images" onPress={() => router.push(`/project/${project.id}/images${current ? `?section=${current.id}` : ''}`)} />
         ) : null}
@@ -621,6 +624,7 @@ export default function Workspace() {
         />
       ) : null}
 
+      <ShareDialog visible={sharing} onClose={() => setSharing(false)} section={current ?? null} labelOf={labelOf} onNotice={(text) => setToast({ text })} />
       <Dialog visible={copying !== null} title="Copy to another channel" onClose={() => setCopying(null)}>
         {channels === null ? null : channels.length ? (
           channels.map((c) => (

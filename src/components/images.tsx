@@ -1,9 +1,12 @@
 import { Image } from 'expo-image';
-import { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { useRef, useState } from 'react';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Button, Dialog, Field, IconButton, icons } from '@/components/ui';
+import { Button, Dialog, Field, Icon, IconButton, icons } from '@/components/ui';
 import { kindLabel, pickImage, uploadImage, useImageUrl, type Picked } from '@/lib/images';
 import { colors, fonts, radius, space } from '@/lib/theme';
 import type { ImageKind, StoryImage } from '@/lib/types';
@@ -163,29 +166,78 @@ export function HeadingImage({ sectionId }: { sectionId: string }) {
   );
 }
 
-// An image paragraph in the manuscript.
-export function InlineImage({ paragraphId }: { paragraphId: string }) {
+// Handlers the manuscript gives an image paragraph so it can be dragged between paragraphs.
+export type ImageDrag = {
+  onStart: (id: string) => void;
+  onMove: (id: string, dy: number) => void;
+  onEnd: (id: string) => void;
+  // Keyboard and screen reader route: one paragraph up or down.
+  onStep: (id: string, dir: -1 | 1) => void;
+  canStep: (id: string, dir: -1 | 1) => boolean;
+};
+
+// An image paragraph in the manuscript. Drag it (mouse, or press and hold on a phone) to put it between two paragraphs.
+export function InlineImage({ paragraphId, drag }: { paragraphId: string; drag?: ImageDrag }) {
   const { bySection, sections, images, deleteParagraph } = useWorkspace();
   const p = sections.flatMap((s) => bySection.get(s.id) ?? []).find((x) => x.id === paragraphId);
   const media = p?.media;
   const [viewing, setViewing] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [lifted, setLifted] = useState(false);
+  const active = useRef(false);
+  const dy = useSharedValue(0);
+  const style = useAnimatedStyle(() => ({ transform: [{ translateY: dy.value }] }));
+
+  const pan = usePanGesture({
+    runOnJS: true,
+    enabled: Boolean(drag),
+    minDistance: Platform.OS === 'web' ? 6 : undefined,
+    activateAfterLongPress: Platform.OS === 'web' ? undefined : 220,
+    onActivate: () => {
+      active.current = true;
+      setLifted(true);
+      if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      drag?.onStart(paragraphId);
+    },
+    onUpdate: (e) => {
+      dy.set(e.translationY);
+      drag?.onMove(paragraphId, e.translationY);
+    },
+    onFinalize: () => {
+      dy.set(withTiming(0, { duration: 120 }));
+      if (active.current) drag?.onEnd(paragraphId);
+      active.current = false;
+      setLifted(false);
+    },
+  });
+
   if (!p || !media) return null;
   const source = media.image_id ? (images.find((i) => i.id === media.image_id) ?? null) : null;
   return (
-    <View style={styles.inline}>
-      <Pressable accessibilityRole="imagebutton" accessibilityLabel={`${media.alt}. Open full size.`} onPress={() => setViewing(true)}>
-        <Picture path={media.path} alt={media.alt} width={media.width} height={media.height} style={styles.inlineImage} />
-      </Pressable>
+    <Animated.View style={[styles.inline, lifted && styles.lifted, style]}>
+      <GestureDetector gesture={pan}>
+        <View style={drag && Platform.OS === 'web' ? { cursor: lifted ? 'grabbing' : 'grab' } : undefined}>
+          <Pressable accessibilityRole="imagebutton" accessibilityLabel={`${media.alt}. Open full size.`} onPress={() => setViewing(true)}>
+            <Picture path={media.path} alt={media.alt} width={media.width} height={media.height} style={styles.inlineImage} />
+          </Pressable>
+          {drag ? (
+            <View pointerEvents="none" style={styles.grip}>
+              <Icon name={icons.drag} size={18} color={colors.paper} />
+            </View>
+          ) : null}
+        </View>
+      </GestureDetector>
       {media.caption ? <Text style={styles.caption}>{media.caption}</Text> : null}
       <View style={styles.row}>
         <View style={{ flex: 1 }} />
+        {drag && drag.canStep(paragraphId, -1) ? <Button label="Move up" kind="plain" onPress={() => drag.onStep(paragraphId, -1)} /> : null}
+        {drag && drag.canStep(paragraphId, 1) ? <Button label="Move down" kind="plain" onPress={() => drag.onStep(paragraphId, 1)} /> : null}
         {source ? <Button label="Details" kind="plain" onPress={() => setEditing(true)} /> : null}
         <Button label="Remove from chapter" kind="plain" onPress={() => deleteParagraph(p.id)} />
       </View>
       <ImageViewer image={viewing ? { ...media, title: media.caption } : null} onClose={() => setViewing(false)} />
       <EditImageDialog image={editing ? source : null} onClose={() => setEditing(false)} />
-    </View>
+    </Animated.View>
   );
 }
 
@@ -268,6 +320,8 @@ const styles = StyleSheet.create({
   addText: { fontFamily: fonts.sansMedium, fontSize: 15, color: colors.accent },
   inline: { flex: 1, paddingVertical: space.sm, gap: space.xs },
   inlineImage: { maxHeight: 480 },
+  lifted: { opacity: 0.92, boxShadow: '0 8px 24px rgba(30, 26, 21, 0.28)', borderRadius: radius.control, backgroundColor: colors.surface },
+  grip: { position: 'absolute', top: space.sm, left: space.sm, width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(30, 26, 21, 0.7)', alignItems: 'center', justifyContent: 'center' },
   viewer: { flex: 1, backgroundColor: colors.ink },
   viewerBar: { flexDirection: 'row', alignItems: 'center', paddingLeft: space.lg, paddingRight: space.sm },
   viewerTitle: { flex: 1, fontFamily: fonts.serifBold, fontSize: 18, color: colors.paper },

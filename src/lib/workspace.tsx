@@ -110,10 +110,12 @@ type WorkspaceState = {
   saveParagraph: (id: string, body: string) => Promise<void>;
   insertParagraphs: (sectionId: string, afterId: string | null, bodies: string[]) => Promise<Paragraph[]>;
   deleteParagraph: (id: string) => Promise<Paragraph | null>;
+  // Moves a paragraph (an image, in practice) to sit after `afterId` in its own chapter (null: the start).
+  moveParagraph: (id: string, afterId: string | null) => Promise<void>;
   restoreParagraph: (p: Paragraph) => Promise<void>;
   addSection: (label: string) => Promise<Section | null>;
   renameSection: (id: string, label: string) => Promise<void>;
-  updateSection: (id: string, patch: Partial<Pick<Section, 'label' | 'point' | 'posted_at' | 'hook_id'>>) => Promise<void>;
+  updateSection: (id: string, patch: Partial<Pick<Section, 'label' | 'point' | 'posted_at' | 'hook_id' | 'ready_at'>>) => Promise<void>;
   deleteSection: (id: string) => Promise<void>;
   images: StoryImage[];
   addImage: (img: { kind: ImageKind; section_id: string | null; path: string; title: string | null; alt: string; width: number | null; height: number | null }) => Promise<StoryImage | null>;
@@ -324,6 +326,30 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
     [guard, paragraphs],
   );
 
+  const moveParagraph = useCallback(
+    (id: string, afterId: string | null) =>
+      guard(async () => {
+        const moved = paragraphs.find((p) => p.id === id);
+        if (!moved || afterId === id) return;
+        let list = (bySection.get(moved.section_id) ?? []).filter((p) => p.id !== id);
+        const idx = afterId ? list.findIndex((p) => p.id === afterId) : -1;
+        if (afterId && idx < 0) return;
+        if ((bySection.get(moved.section_id) ?? []).findIndex((p) => p.id === id) === idx + 1) return;
+        if (idx >= 0 && list[idx + 1] && (list[idx + 1].position - list[idx].position) / 2 < 1e-6) {
+          const { error } = await db().rpc('renumber_section', { s: moved.section_id });
+          if (error) throw error;
+          list = list.map((p, i) => ({ ...p, position: (i + 1) * GAP }));
+        }
+        const lo = idx >= 0 ? list[idx].position : null;
+        const hi = list[idx + 1]?.position ?? null;
+        const position = lo === null && hi === null ? GAP : lo === null ? hi! - GAP : hi === null ? lo + GAP : (lo + hi) / 2;
+        setParagraphs((ps) => ps.map((p) => (p.id === id ? { ...p, position } : p)));
+        const { error } = await db().from('paragraphs').update({ position }).eq('id', id);
+        if (error) throw error;
+      }, undefined),
+    [bySection, guard, paragraphs],
+  );
+
   const restoreParagraph = useCallback(
     (p: Paragraph) =>
       guard(async () => {
@@ -365,7 +391,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
   );
 
   const updateSection = useCallback(
-    (id: string, patch: Partial<Pick<Section, 'label' | 'point' | 'posted_at' | 'hook_id'>>) =>
+    (id: string, patch: Partial<Pick<Section, 'label' | 'point' | 'posted_at' | 'hook_id' | 'ready_at'>>) =>
       guard(async () => {
         setSections((ss) => ss.map((s) => (s.id === id ? { ...s, ...patch } : s)));
         const { error } = await db().from('sections').update(patch).eq('id', id);
@@ -612,6 +638,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
     saveParagraph,
     insertParagraphs,
     deleteParagraph,
+    moveParagraph,
     restoreParagraph,
     addSection,
     renameSection,

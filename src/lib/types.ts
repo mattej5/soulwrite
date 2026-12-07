@@ -17,6 +17,9 @@ export type Project = {
     platform?: 'linkedin' | 'x' | 'threads' | 'other';
     hook_id?: string | null;
   };
+  // Public reading (spec 18): the link readers use stays the same while it is on or off.
+  is_public: boolean;
+  public_slug: string;
   created_at: string;
   updated_at: string;
 };
@@ -33,6 +36,8 @@ export type Section = {
   point: string | null;
   posted_at: string | null;
   hook_id: string | null;
+  // Marked ready: copyable for another platform, and visible to readers when the project is public (spec 18).
+  ready_at: string | null;
 };
 
 export type ParagraphKind = 'prose' | 'break' | 'note' | 'image';

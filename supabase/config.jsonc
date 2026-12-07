@@ -543,6 +543,12 @@
       "verify_jwt": false,
       "import_map": "./functions/review-section/deno.json",
       "entrypoint": "./functions/review-section/index.ts"
+    },
+    "public-chapter": {
+      "enabled": true,
+      "verify_jwt": false,
+      "import_map": "./functions/public-chapter/deno.json",
+      "entrypoint": "./functions/public-chapter/index.ts"
     }
   }
 }
