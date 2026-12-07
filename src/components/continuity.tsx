@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { InkLoop } from '@/components/thinking';
 import { Button } from '@/components/ui';
-import { invokeFunction } from '@/lib/ai';
+import { Cancelled, invokeFunction, NOT_BILLED_NOTE } from '@/lib/ai';
 import { useAiGate } from '@/lib/ai-gate';
 import { supabase } from '@/lib/supabase';
 import { colors, fonts, radius, space } from '@/lib/theme';
@@ -44,6 +44,7 @@ export function ContinuityPanel({ sectionId, onShown }: { sectionId: string; onS
   const [notes, setNotes] = useState<Note[] | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const abort = useRef<AbortController | null>(null);
   const label = sections.find((s) => s.id === sectionId)?.label ?? 'this section';
 
   const load = useCallback(
@@ -69,18 +70,21 @@ export function ContinuityPanel({ sectionId, onShown }: { sectionId: string; onS
     if (!project || progress) return;
     setError(null);
     setProgress({ done: 0, total: 1 });
+    const controller = new AbortController();
+    abort.current = controller;
     try {
       let total = 1;
       for (let i = 0; i < total; i++) {
-        const r = await invokeFunction<{ notes: Note[]; chunks: number }>('review-section', { project_id: project.id, section_id: sectionId, chunk: i });
+        const r = await invokeFunction<{ notes: Note[]; chunks: number }>('review-section', { project_id: project.id, section_id: sectionId, chunk: i }, controller.signal);
         total = r.chunks;
         setProgress({ done: i + 1, total });
       }
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'The review stopped.');
+      setError(e instanceof Cancelled ? `Review stopped. Notes found so far are kept. ${NOT_BILLED_NOTE}` : e instanceof Error ? e.message : 'The review stopped.');
       await load();
     } finally {
+      abort.current = null;
       setProgress(null);
     }
   }
@@ -109,6 +113,7 @@ export function ContinuityPanel({ sectionId, onShown }: { sectionId: string; onS
         onPress={review}
       />
       {progress ? <InkLoop /> : null}
+      {progress ? <Button label="Cancel review" kind="secondary" onPress={() => abort.current?.abort()} /> : null}
       {gate.reason ? <Text style={styles.meta}>{gate.reason}</Text> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
       {notes === null ? null : !notes.length && !progress ? <Text style={styles.meta}>No open notes for {label}.</Text> : null}

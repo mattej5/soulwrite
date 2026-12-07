@@ -8,7 +8,7 @@ import { deleteIdea } from '@/lib/ideas';
 import { supabase } from '@/lib/supabase';
 import { useWorkspace } from '@/lib/workspace';
 import { useAiGate } from '@/lib/ai-gate';
-import { loadChat, sendChat, type ChatMessage } from '@/lib/ai';
+import { Cancelled, loadChat, NOT_BILLED_NOTE, sendChat, type ChatMessage } from '@/lib/ai';
 import type { RangeSuggestion, Revision } from '@/lib/types';
 import { colors, fonts, minTouch, radius, space } from '@/lib/theme';
 
@@ -90,12 +90,15 @@ export function ChatPanel({ projectId, sectionId, autoFocus, initial, selectedId
   const sendable = Boolean(draft.trim()) && over <= 0;
 
   // A tapped answer stays in the beat it answers (the hook beat asks for its specific too).
+  const abort = useRef<AbortController | null>(null);
   async function send(text?: string, sameBeat = false) {
     const message = (text ?? draft).trim();
     if (!message || message.length > MAX_MESSAGE || pending || blocked) return;
     setPending(message);
     setDraft('');
     setError(null);
+    const controller = new AbortController();
+    abort.current = controller;
     try {
       const { messages: added, revision, range_suggestion, cards, idea } = await sendChat({
         project_id: projectId,
@@ -103,7 +106,7 @@ export function ChatPanel({ projectId, sectionId, autoFocus, initial, selectedId
         message,
         selected_ids: selectedIds.length ? selectedIds : undefined,
         ...(hook && (!text || sameBeat) ? { mode: 'hook' as const, hook_id: hook.id, platform: hook.platform, cutoff: hook.cutoff } : {}),
-      });
+      }, controller.signal);
       setMessages((m) => [...(m ?? []), ...added]);
       if (cards.length) mergeCards(cards);
       if (revision) onRevision(revision);
@@ -118,9 +121,10 @@ export function ChatPanel({ projectId, sectionId, autoFocus, initial, selectedId
         });
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not send.');
+      setError(e instanceof Cancelled ? NOT_BILLED_NOTE : e instanceof Error ? e.message : 'Could not send.');
       setDraft(message);
     } finally {
+      abort.current = null;
       setPending(null);
     }
   }
@@ -159,6 +163,9 @@ export function ChatPanel({ projectId, sectionId, autoFocus, initial, selectedId
             pending ? (
               <View style={[styles.bubble, styles.assistant, styles.thinkingBubble]}>
                 <Thinking label={readingLabel(pending, selectedIds, numbers, Boolean(hook))} />
+                <Pressable accessibilityRole="button" onPress={() => abort.current?.abort()} style={{ minHeight: minTouch, justifyContent: 'center' }}>
+                  <Text style={[styles.meta, styles.link, { marginTop: 0 }]}>Cancel</Text>
+                </Pressable>
               </View>
             ) : undefined
           }

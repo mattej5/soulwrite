@@ -5,6 +5,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { BiblePanel, kindLabel } from '@/components/bible';
 import { ImagesPanel } from '@/components/images';
+import { PanelResizer, usePanelWidth } from '@/components/panel-resizer';
 import { ShareDialog } from '@/components/share';
 import { ChatPanel } from '@/components/chat';
 import { Manuscript } from '@/components/manuscript';
@@ -16,7 +17,7 @@ import { platforms } from '@/lib/platforms';
 import { supabase } from '@/lib/supabase';
 import * as Clipboard from 'expo-clipboard';
 
-import { propose } from '@/lib/ai';
+import { Cancelled, NOT_BILLED_NOTE, propose } from '@/lib/ai';
 import { loadSpot, saveSpot } from '@/lib/resume';
 import { copyPost, listChannels, loadBannedWords, NEW_POST } from '@/lib/projects';
 import { Button, Chip, Dialog, ErrorBanner, Field, Icon, IconButton, Toast, icons } from '@/components/ui';
@@ -38,6 +39,7 @@ export default function Workspace() {
   const [panel, setPanel] = useState<'chat' | 'bible' | 'images'>('chat');
   const [picker, setPicker] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [panelWidth, setPanelWidth] = usePanelWidth();
   const [chatOpen, setChatOpen] = useState(false);
   const [toast, setToast] = useState<{ text: string; action?: string; onAction?: () => void } | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -47,6 +49,7 @@ export default function Workspace() {
   // Set when the agent picked the range (vague feedback); cleared with the selection.
   const [suggestion, setSuggestion] = useState<{ reason: string; intent: string; key: string } | null>(null);
   const [writing, setWriting] = useState(false);
+  const writeAbort = useRef<AbortController | null>(null);
   // Where the draft being written will land, for the ink lines in the manuscript.
   const [drafting, setDrafting] = useState<{ after: string | null; label: string } | null>(null);
   const [banned, setBanned] = useState<string[]>([]);
@@ -211,12 +214,15 @@ export default function Workspace() {
           : 'Writing…',
     });
     try {
-      const r = await propose({ project_id: project.id, section_id: current.id, range_ids: rangeIds, insert_after: insertAfter, intent, source, idea_id: ideaId });
+      const controller = new AbortController();
+      writeAbort.current = controller;
+      const r = await propose({ project_id: project.id, section_id: current.id, range_ids: rangeIds, insert_after: insertAfter, intent, source, idea_id: ideaId }, controller.signal);
       if (replaces) await ws.tossRevision(replaces.id);
       arrived(r);
     } catch (e) {
-      setToast({ text: e instanceof Error ? e.message : 'Could not write the proposal.' });
+      setToast({ text: e instanceof Cancelled ? NOT_BILLED_NOTE : e instanceof Error ? e.message : 'Could not write the proposal.' });
     } finally {
+      writeAbort.current = null;
       setWriting(false);
       setDrafting(null);
     }
@@ -489,7 +495,8 @@ export default function Workspace() {
           ) : null}
         </View>
         {regular ? (
-          <View style={styles.panel}>
+          <View style={[styles.panel, { width: panelWidth }]}>
+            <PanelResizer width={panelWidth} onChange={setPanelWidth} />
             <View style={styles.panelTabs} accessibilityRole="tablist">
               <Chip label="Chat" selected={panel === 'chat'} onPress={() => setPanel('chat')} />
               <Chip label={pendingCards ? `Bible (${pendingCards})` : 'Bible'} selected={panel === 'bible'} onPress={() => setPanel('bible')} />
@@ -581,6 +588,9 @@ export default function Workspace() {
       {writing && !liveSelected.length ? (
         <View style={styles.writing}>
           <Thinking label={drafting?.label ?? 'Writing…'} color={colors.glowRing} textStyle={styles.writingText} />
+          <Pressable accessibilityRole="button" onPress={() => writeAbort.current?.abort()} style={{ minHeight: 44, justifyContent: 'center', paddingLeft: space.sm }}>
+            <Text style={styles.writingText}>Cancel</Text>
+          </Pressable>
         </View>
       ) : null}
 

@@ -23,13 +23,23 @@ const MESSAGES: Record<string, string> = {
   range_not_prose: 'Only prose paragraphs can be rewritten. Leave scene breaks and notes out of the selection.',
 };
 
-export async function invokeFunction<T>(name: string, body: object): Promise<T> {
-  return invoke<T>(name, body);
+export class Cancelled extends Error {
+  constructor() {
+    super('Cancelled');
+  }
 }
 
-async function invoke<T>(name: string, body: object): Promise<T> {
+export const NOT_BILLED_NOTE = 'Stopped waiting. The server may already have counted this request.';
+
+export async function invokeFunction<T>(name: string, body: object, signal?: AbortSignal): Promise<T> {
+  return invoke<T>(name, body, signal);
+}
+
+async function invoke<T>(name: string, body: object, signal?: AbortSignal): Promise<T> {
   if (!supabase) throw new Error('Supabase is not configured.');
-  const { data, error } = await supabase.functions.invoke(name, { body });
+  if (signal?.aborted) throw new Cancelled();
+  const { data, error } = await supabase.functions.invoke(name, { body, signal });
+  if (signal?.aborted) throw new Cancelled();
   if (error) {
     let code = '';
     if (error instanceof FunctionsHttpError) code = (await error.context.json().catch(() => ({}))).error ?? '';
@@ -59,8 +69,8 @@ export async function sendChat(input: {
   hook_id?: string | null;
   platform?: string | null;
   cutoff?: number | null;
-}) {
-  const data = await invoke<ChatResult>('chat', input);
+}, signal?: AbortSignal) {
+  const data = await invoke<ChatResult>('chat', input, signal);
   return {
     messages: data.messages.sort((a, b) => a.created_at.localeCompare(b.created_at)),
     revision: data.revision,
@@ -94,8 +104,8 @@ export async function propose(input: {
   intent: string;
   source?: 'anchor' | 'vague';
   idea_id?: string | null;
-}): Promise<Revision> {
-  return (await invoke<{ revision: Revision }>('propose', input)).revision;
+}, signal?: AbortSignal): Promise<Revision> {
+  return (await invoke<{ revision: Revision }>('propose', input, signal)).revision;
 }
 
 export type CardSuggestion = { kind: string; subject: string | null; body: string };
