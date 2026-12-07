@@ -40,6 +40,11 @@ Edge Function secrets, set with `npx supabase secrets set NAME=value`. The AI fe
 | `GEMINI_MODEL` | `<model name>` |
 | `REVIEW_MODEL` | optional, `<cheaper model for continuity review>` |
 
+## Trying the AI features
+
+1. **Built-in AI:** sign in with the email address that was invited (see "Grader access"). Chat, rewrite, interview, continuity review and bible suggestions then work, up to 200 calls a day.
+2. **No invite, or a different email:** connect your own AI instead. Open Account, then "Your own AI", copy the server URL, and add it as a custom connector in ChatGPT, Claude, Gemini or Cursor. The app asks you to approve the connection. Your AI then reads the manuscript, bible and voice rules, proposes rewrites and new text, suggests bible cards, saves ideas, adds chapters and works with images and checkpoints. Everything it writes waits as a proposal for you to keep or toss. Your AI replaces SoulWrite's own model, so the features that call that model (chat, interview, continuity review) are done by your AI, not by a button in the app. Details: `docs/specs/15-mcp.md`.
+
 ## Grader access
 
 Without AI access, an account can write and edit but the AI is off. To give someone access before they sign in, add their email to the invite list in the Supabase SQL editor:
