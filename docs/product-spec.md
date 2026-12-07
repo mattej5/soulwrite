@@ -1,6 +1,6 @@
-# SoulWrite: spec v1 (for confirmation)
+# SoulWrite: spec v1
 
-IS 543 Project 2, Option 2 (custom full-stack app). Vin Jones. Written 2026-11-29 from the grilling session. Presentations Dec 3, due Dec 9.
+IS 543 Project 2, Option 2 (custom full-stack app). Vin Jones. Written 2026-11-29 from the grilling session. Presented Dec 8, due Dec 9.
 
 ## What it is
 
@@ -14,7 +14,6 @@ Built to get honest reactions from people, not as a startup.
 - Full CRUD on meaningful data through a publicly reachable hosted backend. Supabase is a listed host.
 - Present the app or give a deploy URL.
 - Document AI use (IS 543 syllabus).
-- **Open:** confirm with the instructor that the Project 2 app can switch from the AR adventure (HW 8 and 9) to SoulWrite.
 
 ## Stack
 

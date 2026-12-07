@@ -5,6 +5,7 @@ Co-write with AI. The author keeps intent, taste and final approval. IS 543 Proj
 - Product spec: `docs/product-spec.md`
 - Build specs: `docs/specs/` (start with `00-overview.md`)
 - Writing process model: `docs/writing-process.md`
+- How AI was used to build and run it: `docs/ai-use.md`
 
 ## Run
 
