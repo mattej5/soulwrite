@@ -17,7 +17,7 @@ Sign in with an email address. A magic link arrives by email, so use one you can
 
 - **Supabase** (the listed host): Postgres, email sign-in, row-level security, file storage and the Edge Functions in `supabase/functions/`. Schema is in `supabase/migrations/`.
 - **Vercel** serves the web app, built with `npx expo export -p web` (`vercel.json`).
-- **EAS** builds an Android APK for a phone (`eas build --profile preview`, `eas.json`).
+- **Android APK** for a phone: `soulwrite.apk`, handed in with the project (110 MB, too large for GitHub). It is a release build signed with a debug key, so allow installs from unknown sources. Rebuild it with `npx expo prebuild --platform android`, then `cd android && ./gradlew assembleRelease` (JDK 17 and the Android SDK). EAS also works: `eas build --profile preview` (`eas.json`).
 
 ## Environment variables
 
@@ -29,7 +29,10 @@ Copy `.env.example` to `.env.local`. Nothing real is committed.
 | `EXPO_PUBLIC_SUPABASE_ANON_KEY` | app | the project's anon (public) key |
 | `EXPO_PUBLIC_SITE_URL` | app, optional | the web app's address, so a phone can build public story links |
 
-Edge Function secrets, set with `npx supabase secrets set NAME=value`. A grader running only the app against the hosted backend needs none of these.
+Edge Function secrets, set with `npx supabase secrets set NAME=value`. The AI features need a model API key, and the key lives on the Supabase project, never in the app.
+
+- Using the hosted backend above: nothing to set. The key is already there. The account only needs the `ai_access` row below.
+- Running your own Supabase project (`supabase db push`, then `supabase functions deploy` for each function): set `GEMINI_API_KEY` (a Google Gemini key) or `OPENROUTER_API_KEY` (an OpenRouter key; it wins if both are set), and `GEMINI_MODEL`. Without them the AI returns "AI is not set up on the server yet." and everything else still works.
 
 | Secret | Value |
 |---|---|
