@@ -7,6 +7,45 @@ Co-write with AI. The author keeps intent, taste and final approval. IS 543 Proj
 - Writing process model: `docs/writing-process.md`
 - How AI was used to build and run it: `docs/ai-use.md`
 
+## Live app
+
+https://soulwrite-three.vercel.app
+
+Sign in with an email address. A magic link arrives by email, so use one you can open. Writing, editing, the bible, images and public sharing work for any account. The AI features (chat, rewrite, interview, continuity review) work only for accounts the owner has switched on, as described under "Grader access".
+
+## Hosting
+
+- **Supabase** (the listed host): Postgres, email sign-in, row-level security, file storage and the Edge Functions in `supabase/functions/`. Schema is in `supabase/migrations/`.
+- **Vercel** serves the web app, built with `npx expo export -p web` (`vercel.json`).
+- **EAS** builds an Android APK for a phone (`eas build --profile preview`, `eas.json`).
+
+## Environment variables
+
+Copy `.env.example` to `.env.local`. Nothing real is committed.
+
+| Variable | Where | Value |
+|---|---|---|
+| `EXPO_PUBLIC_SUPABASE_URL` | app | `https://<project-ref>.supabase.co` |
+| `EXPO_PUBLIC_SUPABASE_ANON_KEY` | app | the project's anon (public) key |
+| `EXPO_PUBLIC_SITE_URL` | app, optional | the web app's address, so a phone can build public story links |
+
+Edge Function secrets, set with `npx supabase secrets set NAME=value`. A grader running only the app against the hosted backend needs none of these.
+
+| Secret | Value |
+|---|---|
+| `GEMINI_API_KEY` or `OPENROUTER_API_KEY` | `<your model key>` |
+| `GEMINI_MODEL` | `<model name>` |
+| `REVIEW_MODEL` | optional, `<cheaper model for continuity review>` |
+
+## Grader access
+
+Without a row in `ai_access`, an account can write and edit but the AI is off. To switch it on, run this in the Supabase SQL editor after the account has signed in once:
+
+```sql
+insert into ai_access (user_id, note)
+  select id, 'grader' from auth.users where email = '<grader email>';
+```
+
 ## Run
 
 Use Node 20 or newer.

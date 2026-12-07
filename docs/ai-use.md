@@ -11,6 +11,6 @@ IS 543 Project 2. This follows the course's academic honesty policy.
 
 ## AI inside the app
 
-- Chat, rewrite proposals, the story interview, continuity review and bible extraction call Google's Gemini API from Supabase Edge Functions. The key stays on the server.
+- Chat, rewrite proposals, the story interview, continuity review and bible extraction call a language model from Supabase Edge Functions. The server takes either a Google Gemini key or an OpenRouter key (`supabase/functions/_shared/gemini.ts`), and the model name is a server setting. The continuity review uses a cheaper model chosen by `REVIEW_MODEL`. The key stays on the server.
 - The AI never changes the manuscript by itself. A proposal is kept or tossed by the author, and every kept change is in history.
 - AI access is limited to accounts listed in the `ai_access` table, with a daily call limit.
