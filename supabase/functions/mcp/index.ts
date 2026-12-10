@@ -8,6 +8,7 @@ import { z } from 'npm:zod@^4.3.6';
 import { allParagraphs, numberParagraphs, type Para } from '../_shared/context.ts';
 import { MAX_RANGE, saveRevision, spanRange } from '../_shared/proposal.ts';
 import { scan } from '../_shared/scan.ts';
+import { computeStats, findWord, pickToChange } from '../_shared/wordstats.ts';
 
 // docs/specs/15-mcp.md: the author's own AI acts as the author. Every query runs under RLS.
 // Nothing here calls SoulWrite's model; the outside AI writes the text.
@@ -18,6 +19,7 @@ const INSTRUCTIONS = `SoulWrite is the author's writing workspace. You act for t
 - Writing goes in as a proposal (propose_rewrite, propose_insert). The author keeps or tosses it. Use keep_proposal only when the author tells you to keep it.
 - Never use em dashes. Never use the author's banned words (get_voice). Never contradict a locked card ("your angle") or a canon rule.
 - Write in the author's voice, not yours. Short, concrete, specific.
+- To cut back an overused word: word_stats, then find_word with keep (how many uses stay), then one propose_rewrite per listed paragraph. Vary the replacements, or rephrase so the word is not needed.
 - The author keeps three kinds of images: chapter headings (one per chapter), references (maps, floor plans, family trees) and art (a character, a scene). list_images shows them; get_image lets you see one. Every image needs a plain description (alt text) of what it shows.`;
 
 const CARD_KINDS = ['premise', 'character', 'canon_rule', 'style_rule', 'negative_constraint', 'world_fact', 'thread'] as const;
@@ -47,6 +49,12 @@ async function loadProject(db: SupabaseClient, projectId: string) {
   for (const p of paras) bySection.set(p.section_id, [...(bySection.get(p.section_id) ?? []), p]);
   for (const list of bySection.values()) list.sort((a, b) => a.position - b.position);
   return { sections, numbers, bySection };
+}
+
+function statParagraphs({ sections, bySection }: Awaited<ReturnType<typeof loadProject>>) {
+  return sections
+    .filter((s) => !s.variant_group || s.is_default_variant)
+    .flatMap((s) => (bySection.get(s.id) ?? []).filter((p) => p.kind === 'prose' && p.body.trim()));
 }
 
 async function projectOfSection(db: SupabaseClient, sectionId: string) {
@@ -208,6 +216,35 @@ function register(server: McpServer, db: SupabaseClient) {
         .sort((a, b) => (numbers.get(a.id) ?? 0) - (numbers.get(b.id) ?? 0))
         .slice(0, limit);
       return text(hits.map((p) => `${label.get(p.section_id)} · ${line(p, numbers.get(p.id))}`).join('\n\n') || 'Nothing matched.');
+    },
+    true,
+  );
+
+  tool(
+    'word_stats',
+    'Writing stats for a project: word count, unique words, variety, words per sentence, and the most repeated words (common words left out). Alternative sections are left out.',
+    z.object({ project_id: z.string().uuid(), limit: z.number().int().min(1).max(200).default(40), include_names: z.boolean().default(false) }),
+    async ({ project_id, limit, include_names }) => {
+      const stats = computeStats(statParagraphs(await loadProject(db, project_id)), 400);
+      return text({ ...stats, top: stats.top.filter((w) => include_names || !w.name).slice(0, limit) });
+    },
+    true,
+  );
+
+  tool(
+    'find_word',
+    'Every paragraph that uses a word (and its plural or possessive), with ¶ numbers, ids and the text. With keep, also lists which paragraphs to rewrite so that many uses remain (keep 0 removes the word).',
+    z.object({ project_id: z.string().uuid(), word: z.string().trim().min(2).max(60), keep: z.number().int().min(0).optional() }),
+    async ({ project_id, word, keep }) => {
+      const project = await loadProject(db, project_id);
+      const { numbers, bySection } = project;
+      const occ = findWord(statParagraphs(project), word);
+      const body = new Map([...bySection.values()].flat().map((p) => [p.id, p.body]));
+      const out = occ.map((o) => ({ number: numbers.get(o.paragraph_id), paragraph_id: o.paragraph_id, section_id: o.section_id, uses: o.count, body: body.get(o.paragraph_id) }));
+      const total = occ.reduce((n, o) => n + o.count, 0);
+      if (keep === undefined) return text({ word, total, paragraphs: out });
+      const change = new Set(pickToChange(occ, keep).map((o) => o.paragraph_id));
+      return text({ word, total, keep, rewrite: out.filter((o) => change.has(o.paragraph_id)), leave: out.filter((o) => !change.has(o.paragraph_id)).map((o) => o.number) });
     },
     true,
   );

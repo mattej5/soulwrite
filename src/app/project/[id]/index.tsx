@@ -399,6 +399,7 @@ export default function Workspace() {
           ) : null}
         </View>
         <SoulMeter />
+        <IconButton icon={icons.stats} label="Writing stats" onPress={() => router.push(`/project/${project.id}/stats`)} />
         <IconButton
           icon={icons.history}
           label="History"

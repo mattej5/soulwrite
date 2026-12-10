@@ -27,6 +27,8 @@ Read (no AI cost):
 - `get_voice`: rules that are on, banned words, notes, and sample titles (sample bodies with `include_samples`).
 - `list_proposals`: pending proposals with their range and text.
 - `list_ideas` and `list_continuity_notes`.
+- `word_stats`: word count, unique words, variety, words per sentence, most repeated words (names hidden unless `include_names`).
+- `find_word(project_id, word, keep?)`: every paragraph that uses the word. With `keep`, which paragraphs to rewrite so that many uses remain (0 removes it). The outside AI then calls `propose_rewrite` per paragraph.
 
 Write:
 - `propose_rewrite(section_id, paragraph_ids, paragraphs[], intent, continuity_note?)`: a pending proposal over that span. The deterministic scan (em dashes, banned words) fills the bible check. The paid reviewer does not run.
