@@ -126,11 +126,16 @@ export default function Workspace() {
     return words.length > 7 ? `${words.slice(0, 7).join(' ')}…` : first;
   };
   const tagOf = (s: Section) => (project?.type === 'short_post' ? (s.posted_at ? 'Posted' : 'Draft') : null);
+  const toReview = new Map<string, number>();
+  for (const r of ws.revisions) if (r.status === 'pending' || r.status === 'stale') toReview.set(r.section_id, (toReview.get(r.section_id) ?? 0) + 1);
+  const pendingOf = (s: Section) => toReview.get(s.id) ?? 0;
   const current =
     focusSection ??
     sections.find((s) => s.id === sectionId) ??
     (project?.type === 'short_post' ? listed[0] : (sections.find((s) => s.is_default_variant) ?? sections[0])) ??
     null;
+
+  const elsewhere = [...toReview].reduce((n, [id, k]) => (id === current?.id ? n : n + k), 0);
 
   // A selection is the span from the first to the last picked paragraph, prose only.
   const span = useMemo(() => {
@@ -390,11 +395,16 @@ export default function Workspace() {
             {project.title}
           </Text>
           {!t.singleSection && current && !wide ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="Choose section" onPress={() => setPicker(true)} style={styles.picker}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={elsewhere ? `Choose section, ${elsewhere} to review in other sections` : 'Choose section'}
+              onPress={() => setPicker(true)}
+              style={styles.picker}>
               <Text style={styles.pickerText} numberOfLines={1}>
                 {labelOf(current)}
               </Text>
               <Icon name={icons.down} size={16} color={colors.muted} />
+              {elsewhere ? <Text style={styles.reviewChip}>{elsewhere} elsewhere</Text> : null}
             </Pressable>
           ) : null}
         </View>
@@ -464,7 +474,7 @@ export default function Workspace() {
 
       <KeyboardAvoidingView style={styles.body} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {wide && !t.singleSection ? (
-          <SectionList sections={listed} labelOf={labelOf} tagOf={tagOf} heading={shortPost ? 'Posts' : 'Sections'} currentId={current?.id ?? null} onPick={pickSection} onManage={() => setPicker(true)} onNewPost={shortPost ? newPost : undefined} />
+          <SectionList sections={listed} labelOf={labelOf} tagOf={tagOf} pendingOf={pendingOf} heading={shortPost ? 'Posts' : 'Sections'} currentId={current?.id ?? null} onPick={pickSection} onManage={() => setPicker(true)} onNewPost={shortPost ? newPost : undefined} />
         ) : null}
         <View style={styles.page}>
           {shortPost && current ? (
@@ -666,6 +676,7 @@ export default function Workspace() {
         sections={listed}
         labelOf={labelOf}
         tagOf={tagOf}
+        pendingOf={pendingOf}
         current={current}
         unit={t.sectionLabel}
         onNewPost={shortPost ? newPost : undefined}
@@ -828,6 +839,7 @@ function SectionList({
   sections,
   labelOf,
   tagOf,
+  pendingOf,
   heading,
   currentId,
   onPick,
@@ -837,6 +849,7 @@ function SectionList({
   sections: Section[];
   labelOf: (s: Section) => string;
   tagOf: (s: Section) => string | null;
+  pendingOf: (s: Section) => number;
   heading: string;
   currentId: string | null;
   onPick: (id: string) => void;
@@ -854,14 +867,26 @@ function SectionList({
           accessibilityState={{ selected: s.id === currentId }}
           onPress={() => onPick(s.id)}
           style={[styles.chapter, s.id === currentId && styles.chapterOn]}>
-          <Text style={[styles.chapterText, s.id === currentId && styles.chapterTextOn]} numberOfLines={2}>
-            {labelOf(s)}
-          </Text>
+          <View style={styles.chapterRow}>
+            <Text style={[styles.chapterText, s.id === currentId && styles.chapterTextOn, { flex: 1 }]} numberOfLines={2}>
+              {labelOf(s)}
+            </Text>
+            <ReviewChip n={pendingOf(s)} />
+          </View>
           {tagOf(s) ? <Text style={[styles.postTag, s.id === currentId && styles.chapterTextOn]}>{tagOf(s)}</Text> : null}
         </Pressable>
       ))}
       <Button label="Manage" kind="plain" onPress={onManage} />
     </ScrollView>
+  );
+}
+
+function ReviewChip({ n }: { n: number }) {
+  if (!n) return null;
+  return (
+    <Text style={styles.reviewChip} accessibilityLabel={`${n} to review`}>
+      {n} to review
+    </Text>
   );
 }
 
@@ -871,6 +896,7 @@ type SectionDialogProps = {
   sections: Section[];
   labelOf: (s: Section) => string;
   tagOf: (s: Section) => string | null;
+  pendingOf: (s: Section) => number;
   current: Section | null;
   unit: string;
   onPick: (id: string) => void;
@@ -878,7 +904,7 @@ type SectionDialogProps = {
   onCopyPost?: (id: string) => void;
 };
 
-function SectionDialog({ visible, onClose, sections, labelOf, tagOf, current, unit, onPick, onNewPost, onCopyPost }: SectionDialogProps) {
+function SectionDialog({ visible, onClose, sections, labelOf, tagOf, pendingOf, current, unit, onPick, onNewPost, onCopyPost }: SectionDialogProps) {
   const { addSection, renameSection, deleteSection } = useWorkspace();
   const [mode, setMode] = useState<'list' | 'add' | 'rename' | 'delete'>('list');
   const [label, setLabel] = useState('');
@@ -905,7 +931,10 @@ function SectionDialog({ visible, onClose, sections, labelOf, tagOf, current, un
           <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: space.xs }}>
             {sections.map((s) => (
               <Pressable key={s.id} accessibilityRole="button" onPress={() => onPick(s.id)} style={[styles.chapter, s.id === current?.id && styles.chapterOn]}>
-                <Text style={[styles.chapterText, s.id === current?.id && styles.chapterTextOn]}>{labelOf(s)}</Text>
+                <View style={styles.chapterRow}>
+                  <Text style={[styles.chapterText, s.id === current?.id && styles.chapterTextOn, { flex: 1 }]}>{labelOf(s)}</Text>
+                  <ReviewChip n={pendingOf(s)} />
+                </View>
                 {tagOf(s) ? <Text style={[styles.postTag, s.id === current?.id && styles.chapterTextOn]}>{tagOf(s)}</Text> : null}
               </Pressable>
             ))}
@@ -1183,6 +1212,17 @@ const styles = StyleSheet.create({
   },
   chapter: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 10, paddingVertical: space.sm, borderRadius: 10 },
   chapterOn: { backgroundColor: colors.ink },
+  chapterRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  reviewChip: {
+    paddingHorizontal: space.sm,
+    borderRadius: radius.chip,
+    overflow: 'hidden',
+    backgroundColor: colors.glowBg,
+    color: colors.accentDeep,
+    fontFamily: fonts.sansBold,
+    fontSize: 11,
+    lineHeight: 20,
+  },
   chapterText: { fontFamily: fonts.sans, fontSize: 15, color: colors.ink },
   chapterTextOn: { fontFamily: fonts.sansBold, color: colors.paper },
   intentBar: {
