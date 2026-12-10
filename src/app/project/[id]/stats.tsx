@@ -27,12 +27,14 @@ export default function Stats() {
         .flatMap((s) => (bySection.get(s.id) ?? []).filter((p) => p.kind === 'prose' && p.body.trim())),
     [sections, bySection],
   );
-  const stats = useMemo(() => computeStats(paragraphs, 200), [paragraphs]);
+  const stats = useMemo(() => computeStats(paragraphs, Infinity), [paragraphs]);
   const [showNames, setShowNames] = useState(false);
   const [filter, setFilter] = useState('');
   const [word, setWord] = useState<string | null>(null);
 
-  const list = stats.top.filter((w) => (showNames || !w.name) && w.word.includes(filter.trim().toLowerCase())).slice(0, 60);
+  const query = filter.trim().toLowerCase();
+  const stem = query.replace(/(es|s|'s|’s)$/, '');
+  const list = stats.top.filter((w) => (query ? w.word.includes(stem) : showNames || !w.name)).slice(0, 60);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
@@ -97,8 +99,11 @@ export default function Stats() {
                 </Pressable>
               ))
             ) : (
-              <Text style={styles.note}>{filter ? 'No repeated word matches that.' : 'No word repeats yet.'}</Text>
+              <Text style={styles.note}>{query ? 'No repeated word matches that.' : 'No word repeats yet.'}</Text>
             )}
+            {query.length > 1 && !list.some((w) => w.word === stem || w.word === query) ? (
+              <Button label={`Show every use of “${query}”`} onPress={() => setWord(query)} />
+            ) : null}
           </ScrollView>
         )}
       </View>
