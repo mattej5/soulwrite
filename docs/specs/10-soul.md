@@ -63,9 +63,13 @@ Specifics have no signal yet. A later version can ask the bible check to flag ge
 ### 5. Soul meter (built 2026-12-02)
 
 - A pill in the workspace top bar: a flame that fills from its base to its tip, and a percentage ("Soul" label on wide screens). Tapping it opens the breakdown.
-- Score = 70% hand + 30% angle. Hand = (written + edited) / prose paragraphs in the default variants. Angle = active cards that are `author_owned` or `origin = 'author'`, capped at 5.
+- Score = 70% hand + 30% bible.
+- Hand = the author's share of the prose paragraphs in the default variants. Written by you and edited by you count 1. Kept as it was counts 0.
+- Directed by you (changed 2026-12-10): a kept proposal that rewrote existing text counts as the author's request, since the author picked the span and said what to change (in the app or through their own AI). Words the rewrite carried over keep the credit they had, and new words count half, so the paragraph counts at least 0.5. Cutting back an overused word is a directed rewrite. New text the AI added with no text under it counts 0. Computed in `src/lib/soul.ts` from kept revisions, oldest first.
+- Bible = (active cards that are not `auto_from_prose`, or are locked) + images, full at one per 10 prose paragraphs and never fewer than 10.
+- Directed paragraphs lose the ink wash and show as "edited" in the fingerprint strip.
 - The flame fills over 1100 ms. When the number goes up, it flickers once (scale 1.18, then settles). Reduced motion: no fill or flash animation.
-- The breakdown lists paragraphs written, edited, kept as they were, and cards. No praise copy.
+- The breakdown lists paragraphs written, edited, directed, kept as they were, cards and images. No praise copy.
 
 ## Branding
 

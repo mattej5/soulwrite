@@ -1,19 +1,31 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Chip, ErrorBanner, Field, IconButton, StateView, Toast, icons } from '@/components/ui';
 import { Cancelled, propose } from '@/lib/ai';
 import { colors, displayScale, fonts, radius, space } from '@/lib/theme';
+import { loadWordLists, setListedWord, type WordLists } from '@/lib/voice';
 import { useWorkspace } from '@/lib/workspace';
+import { CORPUS_WORDS, FREQ } from '../../../../supabase/functions/_shared/english-freq';
 import {
   computeStats,
   findWord,
+  makeUsual,
   pickToChange,
   reduceIntent,
+  unusualWords,
   type StatParagraph,
+  type WordCount,
 } from '../../../../supabase/functions/_shared/wordstats';
+
+const usualLookup = makeUsual(FREQ, CORPUS_WORDS);
+
+const times = (r: number) => `${r >= 100 ? Math.round(r).toLocaleString() : r >= 10 ? Math.round(r) : r}×`;
+
+type Sort = 'unusual' | 'count';
+type ListName = 'watch_words' | 'ignored_words';
 
 export default function Stats() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -27,18 +39,38 @@ export default function Stats() {
         .flatMap((s) => (bySection.get(s.id) ?? []).filter((p) => p.kind === 'prose' && p.body.trim())),
     [sections, bySection],
   );
-  const stats = useMemo(() => computeStats(paragraphs, Infinity), [paragraphs]);
+  const stats = useMemo(() => computeStats(paragraphs, Infinity, usualLookup), [paragraphs]);
+  const [lists, setLists] = useState<WordLists>({ banned: [], watch: [], ignored: [] });
+  const [listError, setListError] = useState<string | null>(null);
+  useEffect(() => {
+    loadWordLists().then(setLists, (e) => setListError(e instanceof Error ? e.message : 'Could not load your word lists.'));
+  }, []);
+  const toggle = async (list: ListName, w: string, on: boolean) => {
+    const key = list === 'watch_words' ? 'watch' : 'ignored';
+    setLists((l) => ({ ...l, [key]: on ? [...l[key].filter((x) => x !== w), w] : l[key].filter((x) => x !== w) }));
+    try {
+      await setListedWord(list, w, on);
+    } catch (e) {
+      setListError(e instanceof Error ? e.message : 'Could not save.');
+      loadWordLists().then(setLists, () => {});
+    }
+  };
+  const [sort, setSort] = useState<Sort>('unusual');
   const [showNames, setShowNames] = useState(false);
   const [filter, setFilter] = useState('');
   const [word, setWord] = useState<string | null>(null);
 
   const query = filter.trim().toLowerCase();
   const stem = query.replace(/(es|s|'s|’s)$/, '');
-  const list = stats.top.filter((w) => (query ? w.word.includes(stem) : showNames || !w.name)).slice(0, 60);
+  const byWord = new Map(stats.top.map((w) => [w.word, w]));
+  const pool = sort === 'unusual' && !query ? unusualWords(stats.top, lists.ignored) : stats.top;
+  const list = pool.filter((w) => (query ? w.word.includes(stem) : showNames || !w.name)).slice(0, 60);
+  const watching = new Set(lists.watch);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       {error ? <ErrorBanner text={error} onClose={clearError} /> : null}
+      {listError ? <ErrorBanner text={listError} onClose={() => setListError(null)} /> : null}
       <View style={styles.column}>
         <View style={styles.bar}>
           <IconButton icon={word ? icons.back : icons.close} label={word ? 'Back to all words' : 'Close stats'} onPress={word ? () => setWord(null) : close} />
@@ -60,6 +92,10 @@ export default function Stats() {
             projectId={project.id}
             pendingIds={new Set(revisions.filter((r) => r.status === 'pending').flatMap((r) => r.range_ids))}
             onRevision={addRevision}
+            usual={byWord.get(word.replace(/(es|s|'s|’s)$/, ''))?.usual ?? byWord.get(word)?.usual ?? null}
+            watched={watching.has(word)}
+            ignored={lists.ignored.includes(word)}
+            onToggle={(list, on) => toggle(list, word, on)}
           />
         ) : (
           <ScrollView contentContainerStyle={styles.content}>
@@ -72,34 +108,44 @@ export default function Stats() {
             </View>
             <Text style={styles.note}>Variety is unique words as a share of all words. Alternative sections are left out.</Text>
 
+            {lists.watch.length ? (
+              <>
+                <Text style={styles.heading} accessibilityRole="header">
+                  Watch words
+                </Text>
+                <View style={styles.watchRow}>
+                  {lists.watch.map((w) => {
+                    const n = findWord(paragraphs, w).reduce((k, o) => k + o.count, 0);
+                    return <Chip key={w} label={`${w} · ${n}`} selected={false} onPress={() => setWord(w)} />;
+                  })}
+                </View>
+              </>
+            ) : null}
+
             <Text style={styles.heading} accessibilityRole="header">
-              Most used words
+              {sort === 'unusual' && !query ? 'Unusual for English' : 'Most used words'}
             </Text>
-            <Text style={styles.note}>Common words (the, said, looked) are not listed. Tap a word to see every use and cut it back.</Text>
+            <Text style={styles.note}>
+              {sort === 'unusual' && !query
+                ? 'Words you use far more often than everyday English does. Words a model keeps reaching for collect here. Tap one to see every use, cut it back, or watch it.'
+                : 'Common words (the, said, looked) are not listed. Tap a word to see every use and cut it back.'}
+            </Text>
             <View style={styles.filters}>
               <View style={{ flex: 1 }}>
                 <Field label="Find a word" value={filter} onChangeText={setFilter} autoCapitalize="none" autoCorrect={false} placeholder="flagstones" />
               </View>
+            </View>
+            <View style={styles.watchRow}>
+              <Chip label="Unusual" selected={sort === 'unusual'} onPress={() => setSort('unusual')} />
+              <Chip label="Most used" selected={sort === 'count'} onPress={() => setSort('count')} />
               <Chip label="Show names" selected={showNames} onPress={() => setShowNames((v) => !v)} />
             </View>
             {list.length ? (
-              list.map((w, i) => (
-                <Pressable
-                  key={w.word}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${w.word}, ${w.count} times in ${w.paragraphs} paragraphs`}
-                  onPress={() => setWord(w.word)}
-                  style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.sunk }]}>
-                  <Text style={styles.rank}>{i + 1}</Text>
-                  <Text style={styles.word}>{w.word}</Text>
-                  <View style={styles.barTrack}>
-                    <View style={[styles.barFill, { width: `${(w.count / (list[0]?.count || 1)) * 100}%` }]} />
-                  </View>
-                  <Text style={styles.count}>{w.count}</Text>
-                </Pressable>
-              ))
+              list.map((w, i) => <WordRow key={w.word} w={w} i={i} list={list} byRatio={sort === 'unusual' && !query} watched={watching.has(w.word)} onPress={() => setWord(w.word)} />)
             ) : (
-              <Text style={styles.note}>{query ? 'No repeated word matches that.' : 'No word repeats yet.'}</Text>
+              <Text style={styles.note}>
+                {query ? 'No repeated word matches that.' : sort === 'unusual' ? 'No word stands out from everyday English yet.' : 'No word repeats yet.'}
+              </Text>
             )}
             {query.length > 1 && !list.some((w) => w.word === stem || w.word === query) ? (
               <Button label={`Show every use of “${query}”`} onPress={() => setWord(query)} />
@@ -108,6 +154,32 @@ export default function Stats() {
         )}
       </View>
     </SafeAreaView>
+  );
+}
+
+function WordRow({ w, i, list, byRatio, watched, onPress }: { w: WordCount; i: number; list: WordCount[]; byRatio: boolean; watched: boolean; onPress: () => void }) {
+  // Ratios span several orders of magnitude, so their bars use a log scale.
+  const max = byRatio ? Math.log((list[0]?.usual ?? 1) + 1) : list[0]?.count || 1;
+  const share = byRatio ? Math.log((w.usual ?? 0) + 1) / (max || 1) : w.count / max;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${w.word}, ${w.count} times in ${w.paragraphs} paragraphs${w.usual ? `, ${times(w.usual)} everyday English` : ''}${watched ? ', on your watch list' : ''}`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.sunk }]}>
+      <Text style={styles.rank}>{i + 1}</Text>
+      <View style={styles.wordCell}>
+        <Text style={styles.word} numberOfLines={1}>
+          {w.word}
+        </Text>
+        {watched ? <Text style={styles.watched}>Watching</Text> : null}
+      </View>
+      <View style={styles.barTrack}>
+        <View style={[styles.barFill, { width: `${share * 100}%` }]} />
+      </View>
+      <Text style={styles.count}>{byRatio && w.usual ? times(w.usual) : w.count}</Text>
+      {byRatio ? <Text style={styles.uses}>{w.count}</Text> : null}
+    </Pressable>
   );
 }
 
@@ -127,6 +199,10 @@ function WordDetail({
   projectId,
   pendingIds,
   onRevision,
+  usual,
+  watched,
+  ignored,
+  onToggle,
 }: {
   word: string;
   paragraphs: StatParagraph[];
@@ -134,6 +210,10 @@ function WordDetail({
   projectId: string;
   pendingIds: Set<string>;
   onRevision: ReturnType<typeof useWorkspace>['addRevision'];
+  usual: number | null;
+  watched: boolean;
+  ignored: boolean;
+  onToggle: (list: ListName, on: boolean) => void;
 }) {
   const occ = useMemo(() => findWord(paragraphs, word), [paragraphs, word]);
   const total = occ.reduce((n, o) => n + o.count, 0);
@@ -180,6 +260,14 @@ function WordDetail({
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.lead}>
           {total} {total === 1 ? 'use' : 'uses'} in {occ.length} {occ.length === 1 ? 'paragraph' : 'paragraphs'}.
+          {usual && usual >= 2 ? ` ${times(usual)} as often as in everyday English.` : ''}
+        </Text>
+        <View style={styles.watchRow}>
+          <Chip label={watched ? 'Watching' : 'Watch this word'} selected={watched} onPress={() => onToggle('watch_words', !watched)} />
+          <Chip label={ignored ? 'Marked not a tell' : 'Not a tell'} selected={ignored} onPress={() => onToggle('ignored_words', !ignored)} />
+        </View>
+        <Text style={styles.note}>
+          Watched words are marked in the manuscript, and both AIs are told to use them sparingly. Words marked not a tell leave the Unusual list in every project.
         </Text>
 
         <View style={styles.panel}>
@@ -269,10 +357,14 @@ const styles = StyleSheet.create({
   filters: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 44, paddingHorizontal: space.sm, borderRadius: radius.control },
   rank: { width: 24, fontFamily: fonts.sans, fontSize: 13, color: colors.muted, textAlign: 'right' },
-  word: { width: 130, fontFamily: fonts.sansMedium, fontSize: 16, color: colors.ink },
+  wordCell: { width: 130 },
+  word: { fontFamily: fonts.sansMedium, fontSize: 16, color: colors.ink },
+  watched: { fontFamily: fonts.sans, fontSize: 11, color: colors.accentDeep },
+  uses: { width: 32, fontFamily: fonts.sans, fontSize: 13, color: colors.muted, textAlign: 'right' },
+  watchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   barTrack: { flex: 1, height: 8, borderRadius: 4, backgroundColor: colors.sunk, overflow: 'hidden' },
   barFill: { height: 8, borderRadius: 4, backgroundColor: colors.accent },
-  count: { width: 40, fontFamily: fonts.sansBold, fontSize: 15, color: colors.ink, textAlign: 'right' },
+  count: { width: 56, fontFamily: fonts.sansBold, fontSize: 15, color: colors.ink, textAlign: 'right' },
   panel: { gap: space.md, padding: space.lg, borderRadius: radius.card, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line },
   hit: { gap: space.xs, padding: space.md, borderRadius: radius.control, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
   hitMeta: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.accentDeep },

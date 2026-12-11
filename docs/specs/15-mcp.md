@@ -27,7 +27,7 @@ Read (no AI cost):
 - `get_voice`: rules that are on, banned words, notes, and sample titles (sample bodies with `include_samples`).
 - `list_proposals`: pending proposals with their range and text.
 - `list_ideas` and `list_continuity_notes`.
-- `word_stats`: word count, unique words, variety, words per sentence, most repeated words (names hidden unless `include_names`).
+- `word_stats(project_id, sort?, limit?, include_names?)`: word count, unique words, variety, words per sentence, and repeated words with `usual` (times as often as everyday English). `sort: 'unusual'` (default) lists the words that stand out, without the author's "not a tell" words; `'count'` lists the most used. Watch words are marked. Names hidden unless `include_names`.
 - `find_word(project_id, word, keep?)`: every paragraph that uses the word. With `keep`, which paragraphs to rewrite so that many uses remain (0 removes it). The outside AI then calls `propose_rewrite` per paragraph.
 
 Write:
@@ -35,6 +35,7 @@ Write:
 - `propose_insert(section_id, after_paragraph_id | null, paragraphs[], intent)`: new paragraphs at a spot. Null means the start of the section.
 - `keep_proposal`, `toss_proposal`, `undo_proposal`: the same functions the app calls.
 - Images (spec 17): `list_images`, `get_image` (read), `add_image`, `update_image`, `place_image` (write).
+- `set_watch_word(word, on?)`: adds a word to the author's watch list or takes it off.
 - `suggest_cards(project_id, cards[])`: pending cards the author adds or dismisses in the bible.
 - `add_section(project_id, label, point?)`, `mark_posted(section_id, posted)`, `add_idea(body, kind?, project_id?)`, `update_idea(idea_id, body?, kind?, project_id?, archived?)`, `create_project(type, title)`, `save_checkpoint(project_id, label)` (spec 14; restore stays in the app).
 

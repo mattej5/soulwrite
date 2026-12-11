@@ -26,7 +26,8 @@ Checkpoints (spec 14) keep placed art through `media`. Heading and reference row
 
 - Chapter heading: a "+ Heading image" link above the first paragraph. With one set: Details, Replace, Remove. Replacing uploads the new file first, then removes the old one.
 - Art: "Image" beside "Paragraph" at the end of a chapter adds a picture and places it there.
-- Images panel (a tab beside Chat and Bible; a screen from the toolbar on compact layouts): Reference images and Art with Add, then Chapter headings. Each row opens full size, edits its title and description, and deletes. Art rows also have "Place in chapter" (end of the current chapter).
+- Images panel (a tab beside Chat and Bible; a screen from the toolbar on compact layouts): Reference images and Art with Add, then Chapter headings. Each row opens full size, edits its title and description, and deletes. Art rows also have "Place in chapter", which puts the image after the paragraph at the top of the screen (the end of the chapter when that paragraph is in another chapter). On wide layouts, art thumbnails drag from the panel onto the manuscript; a line marks the gap the image drops into, and the list scrolls near its edges.
+- An image in the manuscript drags between paragraphs (mouse, or press and hold on a phone). Screen readers get Move up and Move down actions; there are no visible buttons for them.
 - Adding asks for a description (required, used for screen readers and sent to the author's AI) and an optional title.
 
 ## MCP

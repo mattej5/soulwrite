@@ -8,22 +8,28 @@ import { breakpoints, colors, fonts, minTouch, radius, space } from '@/lib/theme
 import { useWorkspace } from '@/lib/workspace';
 
 // docs/specs/10-soul.md, "Soul meter": how much of the project is the author's.
-const CARD_GOAL = 5;
 const HAND_WEIGHT = 0.7;
+// The bible counts in full at one card or image per this many prose paragraphs, and never fewer than MIN_GOAL.
+const PER_ITEM = 10;
+const MIN_GOAL = 10;
 
 export function useSoul() {
-  const { bySection, numbers, keptIds, cards } = useWorkspace();
+  const { bySection, numbers, keptIds, credit, cards, images } = useWorkspace();
   return useMemo(() => {
     const prose = [...bySection.values()].flat().filter((p) => numbers.has(p.id) && p.kind === 'prose' && p.body.trim());
-    const kept = prose.filter((p) => keptIds.has(p.id) && p.version === 1).length;
+    const asKept = prose.filter((p) => keptIds.has(p.id) && p.version === 1);
+    const directed = asKept.filter((p) => (credit.get(p.id) ?? 0) > 0);
+    const kept = asKept.length - directed.length;
     const edited = prose.filter((p) => keptIds.has(p.id) && p.version > 1).length;
-    const written = prose.length - kept - edited;
-    const own = cards.filter((c) => c.status === 'active' && (c.author_owned || c.origin === 'author')).length;
-    const hand = prose.length ? (written + edited) / prose.length : 0;
-    const angle = Math.min(1, own / CARD_GOAL);
-    const pct = prose.length || own ? Math.floor(100 * (HAND_WEIGHT * hand + (1 - HAND_WEIGHT) * angle)) : 0;
-    return { pct, kept, edited, written, own, total: prose.length };
-  }, [bySection, numbers, keptIds, cards]);
+    const written = prose.length - asKept.length - edited;
+    const own = cards.filter((c) => c.status === 'active' && (c.author_owned || c.origin !== 'auto_from_prose')).length;
+    const pics = images.length;
+    const goal = Math.max(MIN_GOAL, Math.ceil(prose.length / PER_ITEM));
+    const hand = prose.length ? (written + edited + directed.reduce((n, p) => n + credit.get(p.id)!, 0)) / prose.length : 0;
+    const bible = Math.min(1, (own + pics) / goal);
+    const pct = prose.length || own || pics ? Math.floor(100 * (HAND_WEIGHT * hand + (1 - HAND_WEIGHT) * bible)) : 0;
+    return { pct, kept, edited, directed: directed.length, written, own, pics, goal, total: prose.length };
+  }, [bySection, numbers, keptIds, credit, cards, images]);
 }
 
 const FLAME = 'M12 1.5C12.6 4.8 10.3 6.9 8.6 9.1C7.2 10.9 6 12.9 6 15.4A6 6 0 0 0 18 15.4C18 12.6 16.6 10.5 15.2 9.1C15.3 10.9 14.6 12.3 13.4 12.9C13.9 9.1 13.3 5 12 1.5Z';
@@ -99,10 +105,15 @@ export function SoulMeter() {
         <View style={styles.rows}>
           <Row label="Paragraphs you wrote" value={soul.written} />
           <Row label="AI paragraphs you edited" value={soul.edited} />
+          <Row label="AI rewrites you asked for" value={soul.directed} />
           <Row label="AI paragraphs kept as they were" value={soul.kept} />
-          <Row label={`Your bible cards (counts up to ${CARD_GOAL})`} value={soul.own} />
+          <Row label="Bible cards" value={soul.own} />
+          <Row label="Images" value={soul.pics} />
         </View>
-        <Text style={styles.note}>70% is your hand in the prose. 30% is your angle in the bible.</Text>
+        <Text style={styles.note}>
+          70% is your hand in the prose. A rewrite you asked for, such as cutting an overused word, counts at least half,
+          and more when it keeps your own words. 30% is the bible: cards and images count in full at {soul.goal}.
+        </Text>
       </Dialog>
     </>
   );

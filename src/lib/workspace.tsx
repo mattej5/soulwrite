@@ -5,6 +5,7 @@ import { extractBible } from './ai';
 import { supabase } from './supabase';
 import type { CardKind } from './templates';
 import { removeFiles } from './images';
+import { keptCredit, type KeptRevision } from './soul';
 import type { BibleCard, CardHistory, CardUpdate, ImageKind, Paragraph, ParagraphMedia, Project, Revision, Section, StoryImage } from './types';
 
 const PAGE = 1000;
@@ -32,7 +33,7 @@ async function fetchParagraphs(sectionIds: string[]): Promise<Paragraph[]> {
   }
 }
 
-type Loaded = { project: Project; sections: Section[]; cards: BibleCard[]; paragraphs: Paragraph[]; revisions: Revision[]; kept: string[]; images: StoryImage[] };
+type Loaded = { project: Project; sections: Section[]; cards: BibleCard[]; paragraphs: Paragraph[]; revisions: Revision[]; kept: KeptRevision[]; images: StoryImage[] };
 
 async function loadProject(projectId: string): Promise<Loaded | { error: string }> {
   try {
@@ -41,7 +42,7 @@ async function loadProject(projectId: string): Promise<Loaded | { error: string 
       db().from('sections').select('*').eq('project_id', projectId).order('position'),
       db().from('bible_cards').select('*').eq('project_id', projectId).order('created_at'),
       db().from('revisions').select('*').eq('project_id', projectId).in('status', ['pending', 'stale']).order('created_at'),
-      db().from('revisions').select('result_ids').eq('project_id', projectId).eq('status', 'kept'),
+      db().from('revisions').select('id, result_ids, original, proposed').eq('project_id', projectId).eq('status', 'kept').order('created_at'),
       db().from('story_images').select('*').eq('project_id', projectId).order('created_at'),
     ]);
     for (const x of [p, s, c, r, k, im]) if (x.error) throw x.error;
@@ -51,7 +52,7 @@ async function loadProject(projectId: string): Promise<Loaded | { error: string 
       sections,
       cards: c.data as BibleCard[],
       revisions: r.data as Revision[],
-      kept: (k.data as { result_ids: string[] }[]).flatMap((x) => x.result_ids),
+      kept: k.data as KeptRevision[],
       images: im.data as StoryImage[],
       paragraphs: await fetchParagraphs(sections.map((x) => x.id)),
     };
@@ -145,6 +146,8 @@ type WorkspaceState = {
   freshCards: Set<string>;
   // Paragraphs a keep created (docs/specs/10-soul.md). Untouched while their version is still 1.
   keptIds: Set<string>;
+  // How much of each kept paragraph's text, as kept, is the author's (0 to 1). See src/lib/soul.ts.
+  credit: Map<string, number>;
   loadCardHistory: () => Promise<CardHistory[]>;
   restoreCard: (historyId: number) => Promise<boolean>;
 };
@@ -174,7 +177,9 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
   const [images, setImages] = useState<StoryImage[]>([]);
   const [cardUpdates, setCardUpdates] = useState<CardUpdate[]>([]);
   const [freshCards, setFreshCards] = useState<Set<string>>(new Set());
-  const [keptIds, setKeptIds] = useState<Set<string>>(new Set());
+  const [kept, setKept] = useState<KeptRevision[]>([]);
+  const credit = useMemo(() => keptCredit(kept), [kept]);
+  const keptIds = useMemo(() => new Set(credit.keys()), [credit]);
   const [focusRequest, setFocusRequest] = useState<{ id: string; ids: string[]; n: number } | null>(null);
   const requestFocus = useCallback(
     (id: string, ids?: string[]) => setFocusRequest((f) => ({ id, ids: ids ?? [id], n: (f?.n ?? 0) + 1 })),
@@ -190,7 +195,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
       setSections(r.sections);
       setCards(r.cards);
       setRevisions(r.revisions);
-      setKeptIds(new Set(r.kept));
+      setKept(r.kept);
       setParagraphs(r.paragraphs);
       setImages(r.images);
     }
@@ -585,14 +590,14 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
           const fresh = rev ? await fetchParagraphs([rev.section_id]) : null;
           if (rev && fresh) setParagraphs((ps) => [...ps.filter((p) => p.section_id !== rev.section_id), ...fresh]);
           setStatus(id, { status: 'kept', result_ids: data.new_ids });
-          setKeptIds((k) => new Set([...k, ...(data.new_ids as string[])]));
+          if (rev) setKept((k) => [...k, { id, result_ids: data.new_ids, original: rev.original, proposed: rev.proposed }]);
           syncBible(id, data.new_ids);
         }
         else if (fn === 'toss_revision') setStatus(id, { status: 'tossed' });
         else setStatus(id, { status: data.reopened ? 'pending' : 'undone' });
         if (rev && fn === 'undo_revision' && !data.reopened) await refreshSection(rev.section_id);
         if (fn === 'undo_revision' && !data.reopened && rev) {
-          setKeptIds((k) => new Set([...k].filter((x) => !rev.result_ids.includes(x))));
+          setKept((k) => k.filter((x) => x.id !== id));
           setCardUpdates((us) => us.filter((u) => u.revisionId !== id));
           await reloadCards();
         }
@@ -664,6 +669,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
     dismissCardUpdate: (key) => setCardUpdates((us) => us.filter((u) => u.key !== key)),
     freshCards,
     keptIds,
+    credit,
     loadCardHistory,
     restoreCard,
   };

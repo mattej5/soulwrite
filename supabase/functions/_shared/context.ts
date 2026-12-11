@@ -94,10 +94,10 @@ export async function buildContext(
     fail<Card[]>(
       supabase.from('bible_cards').select('kind, subject, body, author_owned, thread_state').eq('project_id', opts.projectId).eq('status', 'active'),
     ),
-    fail<{ id: string; project_id: string | null; rules: { text: string; on: boolean }[]; banned_words: string[]; notes: string | null; voice_samples: { title: string; body: string }[] }[]>(
+    fail<{ id: string; project_id: string | null; rules: { text: string; on: boolean }[]; banned_words: string[]; watch_words?: string[]; notes: string | null; voice_samples: { title: string; body: string }[] }[]>(
       supabase
         .from('voice_profiles')
-        .select('id, project_id, rules, banned_words, notes, voice_samples(title, body)')
+        .select('id, project_id, rules, banned_words, watch_words, notes, voice_samples(title, body)')
         .is('project_id', null),
     ),
     fail<{ role: string; body: string }[]>(
@@ -221,6 +221,7 @@ export async function buildContext(
   parts.push(`# Voice\n${[
     ...(profile?.rules ?? []).filter((r) => r.on).map((r) => `- ${r.text}`),
     profile?.banned_words?.length ? `- Banned words: ${profile.banned_words.join(', ')}` : '',
+    profile?.watch_words?.length ? `- Words the author is cutting back. Use each rarely, and never twice in one passage: ${profile.watch_words.join(', ')}` : '',
     profile?.notes ? `- Notes: ${profile.notes}` : '',
   ].filter(Boolean).join('\n') || '(no voice rules yet)'}${samples.length ? `\n\n## Samples of the author's writing\n${samples.join('\n\n')}` : ''}`);
   if (project.interview?.description) parts.push(`# The author's description of this project\n${project.interview.description}`);

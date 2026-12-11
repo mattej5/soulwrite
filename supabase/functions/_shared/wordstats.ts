@@ -1,8 +1,33 @@
 // Word statistics for a project. No imports: the app and the Edge Functions both use this file.
+// The everyday-English counts live in english-freq.ts; callers pass them in through makeUsual.
 
 export type StatParagraph = { id: string; section_id: string; body: string };
 
-export type WordCount = { word: string; count: number; paragraphs: number; name: boolean };
+// `usual`: how many times more often the project uses the word than everyday English does (null without a lookup).
+export type WordCount = { word: string; count: number; paragraphs: number; name: boolean; usual: number | null };
+
+// Uses per million words in everyday English. Built from english-freq.ts, which callers import and pass in.
+export type Usual = (word: string) => number;
+
+// Words rarer than this in everyday English all count as this rare, so one invented word does not top the list.
+const FLOOR_PER_MILLION = 1;
+
+export function makeUsual(freq: string, corpusWords: number): Usual {
+  let map: Map<string, number> | null = null;
+  return (word) => {
+    if (!map) {
+      map = new Map();
+      for (const group of freq.split('|')) {
+        const [k, list] = group.split(':');
+        const perMillion = (2 ** (Number(k) / 2) * 1e6) / corpusWords;
+        for (const w of list.split(' ')) map.set(w, perMillion);
+      }
+    }
+    // A folded word stands for its plural too.
+    const forms = [word, `${word}s`, `${word}es`];
+    return forms.reduce((n, w) => n + (map!.get(w) ?? 0), 0);
+  };
+}
 
 export type WordStats = {
   words: number;
@@ -33,7 +58,7 @@ const WORD = /[\p{L}][\p{L}'’-]*/gu;
 
 const norm = (w: string) => w.toLowerCase().replace(/’/g, "'").replace(/^'+|'+$/g, '').replace(/'s$/, '');
 
-export function computeStats(paragraphs: StatParagraph[], limit = 60): WordStats {
+export function computeStats(paragraphs: StatParagraph[], limit = 60, usual?: Usual): WordStats {
   const counts = new Map<string, { count: number; paras: Set<string>; lower: number }>();
   let words = 0;
   let sentences = 0;
@@ -63,7 +88,13 @@ export function computeStats(paragraphs: StatParagraph[], limit = 60): WordStats
   }
   const top = [...counts.entries()]
     .filter(([, c]) => c.count > 1)
-    .map(([word, c]) => ({ word, count: c.count, paragraphs: c.paras.size, name: c.lower === 0 }))
+    .map(([word, c]) => ({
+      word,
+      count: c.count,
+      paragraphs: c.paras.size,
+      name: c.lower === 0,
+      usual: usual ? Math.round((c.count / ((words * Math.max(usual(word), FLOOR_PER_MILLION)) / 1e6)) * 10) / 10 : null,
+    }))
     .sort((a, b) => b.count - a.count || a.word.localeCompare(b.word))
     .slice(0, limit);
   return {
@@ -75,6 +106,16 @@ export function computeStats(paragraphs: StatParagraph[], limit = 60): WordStats
     variety: words ? Math.round((unique.size / words) * 1000) / 10 : 0,
     top,
   };
+}
+
+// Words used far more than everyday English uses them, most unusual first. Model tells show up here.
+export const UNUSUAL_MIN_COUNT = 4;
+export const UNUSUAL_MIN_RATIO = 8;
+export function unusualWords(top: WordCount[], ignore: string[] = []) {
+  const skip = new Set(ignore.map((w) => norm(w)));
+  return top
+    .filter((w) => (w.usual ?? 0) >= UNUSUAL_MIN_RATIO && w.count >= UNUSUAL_MIN_COUNT && !skip.has(w.word))
+    .sort((a, b) => b.usual! - a.usual! || b.count - a.count);
 }
 
 // Matches the word and its simple inflections: flagstone, flagstones, flagstone's.

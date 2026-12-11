@@ -1,10 +1,10 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BiblePanel, kindLabel } from '@/components/bible';
-import { ImagesPanel } from '@/components/images';
+import { ImageDropProvider, ImagesPanel } from '@/components/images';
 import { PanelResizer, usePanelWidth } from '@/components/panel-resizer';
 import { ShareDialog } from '@/components/share';
 import { ChatPanel } from '@/components/chat';
@@ -19,7 +19,9 @@ import * as Clipboard from 'expo-clipboard';
 
 import { Cancelled, NOT_BILLED_NOTE, propose } from '@/lib/ai';
 import { loadSpot, saveSpot } from '@/lib/resume';
-import { copyPost, listChannels, loadBannedWords, NEW_POST } from '@/lib/projects';
+import { copyPost, listChannels, NEW_POST } from '@/lib/projects';
+import { loadWordLists } from '@/lib/voice';
+import { wordPattern } from '../../../../supabase/functions/_shared/wordstats';
 import { Button, Chip, Dialog, ErrorBanner, Field, Icon, IconButton, Toast, icons } from '@/components/ui';
 import { templates } from '@/lib/templates';
 import { breakpoints, colors, fonts, minTouch, radius, space, displayScale } from '@/lib/theme';
@@ -53,21 +55,29 @@ export default function Workspace() {
   // Where the draft being written will land, for the ink lines in the manuscript.
   const [drafting, setDrafting] = useState<{ after: string | null; label: string } | null>(null);
   const [banned, setBanned] = useState<string[]>([]);
+  const [watch, setWatch] = useState<string[]>([]);
   const [check, setCheck] = useState<'dash' | 'banned' | null>(null);
   const [hookMode, setHookMode] = useState(params.hook === '1');
   const shortPost = project?.type === 'short_post';
   const projectId = project?.id;
 
-  useEffect(() => {
-    if (!projectId || !shortPost) return;
-    let live = true;
-    loadBannedWords()
-      .then((b) => live && setBanned(b.map((w) => w.trim()).filter(Boolean)))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [projectId, shortPost]);
+  // Reloaded on focus: Writing stats and Voice change the watch list.
+  useFocusEffect(
+    useCallback(() => {
+      let live = true;
+      loadWordLists()
+        .then((l) => {
+          if (!live) return;
+          setBanned(l.banned.map((w) => w.trim()).filter(Boolean));
+          setWatch(l.watch.map((w) => w.trim()).filter(Boolean));
+        })
+        .catch(() => {});
+      return () => {
+        live = false;
+      };
+    }, []),
+  );
+  const watchRe = useMemo(() => (watch.length ? new RegExp(`(${watch.map((w) => wordPattern(w).source).join('|')})`, 'giu') : null), [watch]);
 
   // After a refresh, a back swipe or a relaunch, open the section and paragraph the author last had on screen.
   // Links that name a section or paragraph win.
@@ -367,6 +377,7 @@ export default function Workspace() {
       marked={focusReq?.ids}
       markKey={focusReq?.n}
       highlight={highlight}
+      watch={watchRe}
       hook={shortPost ? { id: hookId, mode: hookMode, count: hookCount, over: Boolean(platform.cutoff && hookText.length > platform.cutoff), onWriteOwn: writeOwnHook } : undefined}
       glow={Boolean(suggestion && liveSelected.length)}
       headingImage={!shortPost}
@@ -472,6 +483,7 @@ export default function Workspace() {
         />
       ) : null}
 
+      <ImageDropProvider>
       <KeyboardAvoidingView style={styles.body} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {wide && !t.singleSection ? (
           <SectionList sections={listed} labelOf={labelOf} tagOf={tagOf} pendingOf={pendingOf} heading={shortPost ? 'Posts' : 'Sections'} currentId={current?.id ?? null} onPick={pickSection} onManage={() => setPicker(true)} onNewPost={shortPost ? newPost : undefined} />
@@ -531,6 +543,7 @@ export default function Workspace() {
           </View>
         ) : null}
       </KeyboardAvoidingView>
+      </ImageDropProvider>
 
       {!regular && current && !liveSelected.length ? (
         <View

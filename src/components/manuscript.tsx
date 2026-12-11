@@ -5,7 +5,7 @@ import { InkLines } from '@/components/thinking';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { FlatList, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 
-import { HeadingImage, InlineImage, useAddImage, type ImageDrag } from '@/components/images';
+import { HeadingImage, InlineImage, useAddImage, useImageDropRegister, type ImageDrag, type ImageDropTarget } from '@/components/images';
 import { ProposalCard } from '@/components/proposal';
 import { Button, Icon, icons } from '@/components/ui';
 import { useProseStyle } from '@/lib/reading';
@@ -28,6 +28,8 @@ type Props = {
   glow: boolean;
   // Short post checks: hits of this pattern (one capture group) are marked in the text.
   highlight?: RegExp | null;
+  // The author's watch words (one capture group): a quiet underline, always on. A check highlight wins over it.
+  watch?: RegExp | null;
   // A draft being written: ink lines after this paragraph (null: at the start).
   drafting?: { after: string | null; label: string } | null;
   // Paragraphs a continuity note points at. They stay marked until the author taps the manuscript.
@@ -107,8 +109,10 @@ function Cell({ item, style, onLayout, children, onFocusCapture }: CellProps) {
 const EDGE = 90;
 const SCROLL_STEP = 14;
 
-export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onToggle, focusRevisionId, focusParagraphId, glow, highlight = null, marked, markKey, drafting = null, hook, onDecided, onRedo, headingImage = false, resumeParagraphId = null, onTopParagraph }: Props) {
-  const { bySection, numbers, saveParagraph, insertParagraphs, deleteParagraph, moveParagraph, revisions, keepRevision, tossRevision, keptIds, placeImage } = useWorkspace();
+export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onToggle, focusRevisionId, focusParagraphId, glow, highlight = null, watch = null, marked, markKey, drafting = null, hook, onDecided, onRedo, headingImage = false, resumeParagraphId = null, onTopParagraph }: Props) {
+  const { bySection, numbers, saveParagraph, insertParagraphs, deleteParagraph, moveParagraph, revisions, keepRevision, tossRevision, keptIds, credit, placeImage } = useWorkspace();
+  // Kept AI text the author has not edited or asked to change (docs/specs/10-soul.md).
+  const untouched = (p: Paragraph) => keptIds.has(p.id) && p.version === 1 && !credit.get(p.id);
   const paragraphs = useMemo(() => bySection.get(sectionId) ?? [], [bySection, sectionId]);
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -118,10 +122,12 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
   const addArt = useAddImage('art', null, (img) => placeImage(img, sectionId, paragraphs[paragraphs.length - 1]?.id ?? null));
 
   // Image drag. `dropAfter` is the paragraph the image would sit after (null: the start; undefined: not dragging).
+  // The pointer is kept in list coordinates (0 is the top of the visible list), so scrolling moves the target under it.
   const cells = useRef(new Map<string, { y: number; h: number }>());
   const scrollY = useRef(0);
   const viewH = useRef(0);
-  const drag = useRef<{ id: string; centerY: number; scroll0: number; dy: number } | null>(null);
+  const pointer = useRef<{ view: number; exclude: string | null } | null>(null);
+  const drag = useRef<{ id: string; base: number } | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropAfter, setDropAfter] = useState<string | null | undefined>(undefined);
   const dropRef = useRef<string | null | undefined>(undefined);
@@ -129,18 +135,18 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
   const cellCtx = useMemo<CellCtx>(() => ({ dragId, register: (id, y, h) => cells.current.set(id, { y, h }) }), [dragId]);
 
   const target = useCallback(() => {
-    const d = drag.current;
-    if (!d) return;
-    const pointer = d.centerY + d.dy + (scrollY.current - d.scroll0);
+    const ptr = pointer.current;
+    if (!ptr) return;
+    const at = ptr.view + scrollY.current;
     let after: string | null = null;
     let seen = false;
     for (const p of paragraphs) {
-      if (p.id === d.id) continue;
+      if (p.id === ptr.exclude) continue;
       const c = cells.current.get(p.id);
       if (!c) {
         if (seen) break;
         after = p.id;
-      } else if (c.y + c.h / 2 < pointer) {
+      } else if (c.y + c.h / 2 < at) {
         seen = true;
         after = p.id;
       } else break;
@@ -151,40 +157,51 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
     }
   }, [paragraphs]);
 
+  // Near the top or bottom edge of the list, keep scrolling so the image can travel further than one screen.
+  const autoScroll = useCallback(() => {
+    if (scroller.current) return;
+    scroller.current = setInterval(() => {
+      const ptr = pointer.current;
+      if (!ptr) return;
+      const delta = ptr.view < EDGE ? -SCROLL_STEP : ptr.view > viewH.current - EDGE ? SCROLL_STEP : 0;
+      if (!delta) return;
+      const next = Math.max(0, scrollY.current + delta);
+      scrollY.current = next;
+      list.current?.scrollToOffset({ offset: next, animated: false });
+      target();
+    }, 16);
+  }, [target]);
+
+  const endDrag = useCallback(() => {
+    if (scroller.current) clearInterval(scroller.current);
+    scroller.current = null;
+    const to = dropRef.current;
+    pointer.current = null;
+    dropRef.current = undefined;
+    setDropAfter(undefined);
+    return to;
+  }, []);
+
   const dragApi = useMemo<ImageDrag>(
     () => ({
       onStart: (id) => {
         const c = cells.current.get(id);
         if (!c) return;
-        drag.current = { id, centerY: c.y + c.h / 2, scroll0: scrollY.current, dy: 0 };
+        drag.current = { id, base: c.y + c.h / 2 - scrollY.current };
+        pointer.current = { view: drag.current.base, exclude: id };
         dropRef.current = undefined;
         setDragId(id);
-        // Near the top or bottom edge of the list, keep scrolling so the image can travel further than one screen.
-        scroller.current = setInterval(() => {
-          const d = drag.current;
-          if (!d) return;
-          const at = d.centerY + d.dy + (scrollY.current - d.scroll0) - scrollY.current;
-          const delta = at < EDGE ? -SCROLL_STEP : at > viewH.current - EDGE ? SCROLL_STEP : 0;
-          if (!delta) return;
-          const next = Math.max(0, scrollY.current + delta);
-          scrollY.current = next;
-          list.current?.scrollToOffset({ offset: next, animated: false });
-          target();
-        }, 16);
+        autoScroll();
       },
       onMove: (_id, dy) => {
-        if (!drag.current) return;
-        drag.current.dy = dy;
+        if (!drag.current || !pointer.current) return;
+        pointer.current.view = drag.current.base + dy;
         target();
       },
       onEnd: (id) => {
-        if (scroller.current) clearInterval(scroller.current);
-        scroller.current = null;
-        const to = dropRef.current;
+        const to = endDrag();
         drag.current = null;
-        dropRef.current = undefined;
         setDragId(null);
-        setDropAfter(undefined);
         if (to !== undefined) moveParagraph(id, to);
       },
       onStep: (id, dir) => {
@@ -199,8 +216,39 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
         return i >= 0 && i + dir >= 0 && i + dir < paragraphs.length;
       },
     }),
-    [paragraphs, moveParagraph, target],
+    [paragraphs, moveParagraph, target, autoScroll, endDrag],
   );
+
+  // Art dragged in from the Images panel (wide layouts): the drop line follows the pointer while it is over the list.
+  const box = useRef<ComponentRef<typeof View>>(null);
+  const rect = useRef({ x: 0, y: 0, w: 0, h: 0 });
+  const measure = () => box.current?.measureInWindow((x, y, w, h) => (rect.current = { x, y, w, h }));
+  const registerDrop = useImageDropRegister();
+  useEffect(() => {
+    if (!registerDrop) return;
+    const self: ImageDropTarget = {
+      hover: (x, y) => {
+        measure();
+        const r = rect.current;
+        if (x < r.x || x > r.x + r.w || y < r.y || y > r.y + r.h) {
+          endDrag();
+          return;
+        }
+        pointer.current = { view: y - r.y, exclude: null };
+        target();
+        autoScroll();
+      },
+      drop: (image) => {
+        const to = endDrag();
+        if (to !== undefined) placeImage(image, sectionId, to);
+      },
+      cancel: () => {
+        endDrag();
+      },
+    };
+    return registerDrop(self);
+  }, [registerDrop, target, autoScroll, endDrag, placeImage, sectionId]);
+
   useEffect(
     () => () => {
       if (scroller.current) clearInterval(scroller.current);
@@ -306,6 +354,28 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  // Web: the wheel scrolls the manuscript wherever the pointer is, unless it is over something else that scrolls
+  // (a panel, the chat, a text box) or a dialog.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      const node = list.current?.getScrollableNode() as HTMLElement | undefined;
+      if (!node) return;
+      const start = e.target as HTMLElement | null;
+      if (start?.closest?.('[aria-modal="true"], [role="dialog"]')) return;
+      for (let el = start; el && el !== document.body; el = el.parentElement) {
+        if (el === node) return;
+        const overflow = getComputedStyle(el).overflowY;
+        if ((overflow === 'auto' || overflow === 'scroll') && el.scrollHeight > el.clientHeight) return;
+      }
+      e.preventDefault();
+      node.scrollTop += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * node.clientHeight : e.deltaY;
+    };
+    window.addEventListener('wheel', onWheel, { passive: false });
+    return () => window.removeEventListener('wheel', onWheel);
+  }, []);
+
   async function startTyping() {
     const last = paragraphs[paragraphs.length - 1];
     const [p] = await insertParagraphs(sectionId, last?.id ?? null, ['']);
@@ -340,7 +410,13 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
 
   return (
     <Cells.Provider value={cellCtx}>
-    <View style={{ flex: 1 }} onLayout={(e) => (viewH.current = e.nativeEvent.layout.height)}>
+    <View
+      ref={box}
+      style={{ flex: 1 }}
+      onLayout={(e) => {
+        viewH.current = e.nativeEvent.layout.height;
+        measure();
+      }}>
     <FlatList
       ref={list}
       data={items}
@@ -438,7 +514,7 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
             )}
             {/* The wash lives outside the editor swap so the burn-off plays after the edit is saved. */}
             <View style={styles.bodyWrap}>
-            {item.kind === 'prose' ? <InkWash kept={keptIds.has(item.id) && item.version === 1} /> : null}
+            {item.kind === 'prose' ? <InkWash kept={untouched(item)} /> : null}
             {item.kind === 'image' ? (
               <InlineImage paragraphId={item.id} drag={dragApi} />
             ) : editing === item.id ? (
@@ -469,13 +545,13 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
                   if (e.nativeEvent.actionName === 'edit') setEditing(item.id);
                 }}
                 accessibilityHint={[
-                  keptIds.has(item.id) && item.version === 1 ? 'Kept from a proposal. Not edited yet.' : '',
+                  untouched(item) ? 'Kept from a proposal. Not edited yet.' : '',
                   glow ? (on ? 'Removes it from the range.' : 'Adds it to the range.') : 'Use the Edit action to edit.',
                 ]
                   .filter(Boolean)
                   .join(' ')}>
                 {near ? <Text style={styles.nearHint}>+ Tap to add</Text> : null}
-                <ParagraphText p={item} compact={compact} highlight={highlight} />
+                <ParagraphText p={item} compact={compact} highlight={highlight ?? watch} soft={!highlight} />
               </Pressable>
             )}
             </View>
@@ -486,7 +562,7 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
         );
       }}
     />
-    <Fingerprint paragraphs={paragraphs} keptIds={keptIds} numbers={numbers} onGo={goTo} />
+    <Fingerprint paragraphs={paragraphs} keptIds={keptIds} untouched={untouched} numbers={numbers} onGo={goTo} />
     </View>
     </Cells.Provider>
   );
@@ -499,17 +575,19 @@ type Hand = 'written' | 'edited' | 'kept';
 function Fingerprint({
   paragraphs,
   keptIds,
+  untouched,
   numbers,
   onGo,
 }: {
   paragraphs: Paragraph[];
   keptIds: Set<string>;
+  untouched: (p: Paragraph) => boolean;
   numbers: Map<string, number>;
   onGo: (id: string) => void;
 }) {
   const [height, setHeight] = useState(0);
   const prose = paragraphs.filter((p) => p.kind === 'prose');
-  const hand = (p: Paragraph): Hand => (!keptIds.has(p.id) ? 'written' : p.version === 1 ? 'kept' : 'edited');
+  const hand = (p: Paragraph): Hand => (!keptIds.has(p.id) ? 'written' : untouched(p) ? 'kept' : 'edited');
   if (!prose.some((p) => keptIds.has(p.id))) return null;
 
   // Short chapters stack at the top; long ones compress to fit the strip.
@@ -566,7 +644,7 @@ function InkWash({ kept }: { kept: boolean }) {
   return <Animated.View pointerEvents="none" style={[styles.wash, style]} />;
 }
 
-function ParagraphText({ p, compact, highlight }: { p: Paragraph; compact: boolean; highlight: RegExp | null }) {
+function ParagraphText({ p, compact, highlight, soft }: { p: Paragraph; compact: boolean; highlight: RegExp | null; soft?: boolean }) {
   const size = useProseStyle(compact);
   if (p.kind === 'break') return <Text style={styles.break}>⁂</Text>;
   if (p.kind === 'note') return <Text style={[styles.prose, size, styles.note]}>{p.body}</Text>;
@@ -577,7 +655,7 @@ function ParagraphText({ p, compact, highlight }: { p: Paragraph; compact: boole
       <Text style={[styles.prose, size]}>
         {parts.map((part, i) =>
           i % 2 ? (
-            <Text key={i} style={styles.hit}>
+            <Text key={i} style={soft ? styles.watchHit : styles.hit}>
               {part}
             </Text>
           ) : (
@@ -673,6 +751,7 @@ const styles = StyleSheet.create({
     transformOrigin: 'right',
   },
   hit: { backgroundColor: colors.deleteBg, color: colors.deleteFg },
+  watchHit: { textDecorationLine: 'underline', textDecorationStyle: 'dotted', textDecorationColor: colors.accent },
   near: { borderWidth: 1, borderStyle: 'dashed', borderColor: colors.glowRing, borderRadius: radius.control },
   nearHint: { fontFamily: fonts.sansMedium, fontSize: 12, color: colors.accent, marginBottom: 2 },
   list: { paddingTop: space.xxl, paddingRight: space.xxxl, paddingLeft: space.sm, paddingBottom: 160 },

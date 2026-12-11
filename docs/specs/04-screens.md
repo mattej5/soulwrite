@@ -91,10 +91,18 @@ src/app/
 - Samples list (title and word count), "Paste a sample" (title plus a text area, 20,000 characters max), and Delete.
 - Rules list with toggles, plus "Add rule".
 - Banned words as chips, with "+ Add" and remove.
+- Watch words (added 2026-12-10), the same way: words the author is cutting back, often one model's habits. They get a dotted underline in the manuscript, both AIs are told to use them rarely, and Writing stats adds to the list. A hidden `ignored_words` list holds words marked "Not a tell" in Writing stats.
 - Notes: a free-text field.
 - One profile per author, used in every project. There are no per-project overrides (decided 2026-12-01): a copy drifts from the default the moment the default changes. A project refines the voice with Style and Never cards in its own bible, which the AI reads right after the voice (03-ai.md context order).
 - Per-project samples: not now (decided 2026-12-01). Revisit if short posts start to sound like the novel.
 - Status: the override UI built in step 9 is removed when this is built. Existing override rows are converted (see 01-data-model.md, "Voice without overrides").
+
+## Writing stats
+- Opened from the workspace top bar. Counts the default variant of each section.
+- Tiles: words, unique words, variety, words per sentence, paragraphs.
+- Watch words with their count in this project, as chips.
+- Unusual for English (the default list): words used at least 4 times and at least 8 times as often as everyday English, most unusual first, names hidden. Everyday English is the SUBTLEX-US subtitle corpus (`_shared/english-freq.ts`); words rarer than 1 per million count as 1 per million. "Most used" switches to plain counts.
+- A word's page: every use, "Watch this word", "Not a tell", and the cut-back form (uses to keep, optional replacements, one proposal per paragraph).
 
 ## Account
 - Email, "AI access: on / off", and "Today: N of M AI calls."

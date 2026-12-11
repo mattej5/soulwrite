@@ -8,7 +8,10 @@ import { z } from 'npm:zod@^4.3.6';
 import { allParagraphs, numberParagraphs, type Para } from '../_shared/context.ts';
 import { MAX_RANGE, saveRevision, spanRange } from '../_shared/proposal.ts';
 import { scan } from '../_shared/scan.ts';
-import { computeStats, findWord, pickToChange } from '../_shared/wordstats.ts';
+import { CORPUS_WORDS, FREQ } from '../_shared/english-freq.ts';
+import { computeStats, findWord, makeUsual, pickToChange, unusualWords } from '../_shared/wordstats.ts';
+
+const usual = makeUsual(FREQ, CORPUS_WORDS);
 
 // docs/specs/15-mcp.md: the author's own AI acts as the author. Every query runs under RLS.
 // Nothing here calls SoulWrite's model; the outside AI writes the text.
@@ -17,9 +20,9 @@ const INSTRUCTIONS = `SoulWrite is the author's writing workspace. You act for t
 - Read before you write: read_section for the passage, get_bible for canon, get_voice for how the author writes.
 - Paragraphs are numbered ¶1, ¶2... across the whole project. Refer to them that way. Ids are for tool calls only.
 - Writing goes in as a proposal (propose_rewrite, propose_insert). The author keeps or tosses it. Use keep_proposal only when the author tells you to keep it.
-- Never use em dashes. Never use the author's banned words (get_voice). Never contradict a locked card ("your angle") or a canon rule.
+- Never use em dashes. Never use the author's banned words (get_voice). Use the author's watch words (get_voice) rarely, and never twice in one passage. Never contradict a locked card ("your angle") or a canon rule.
 - Write in the author's voice, not yours. Short, concrete, specific.
-- To cut back an overused word: word_stats, then find_word with keep (how many uses stay), then one propose_rewrite per listed paragraph. Vary the replacements, or rephrase so the word is not needed.
+- To cut back an overused word: word_stats (sort "unusual" lists words used far more than everyday English, where model habits show), then find_word with keep (how many uses stay), then one propose_rewrite per listed paragraph. Vary the replacements, or rephrase so the word is not needed.
 - The author keeps three kinds of images: chapter headings (one per chapter), references (maps, floor plans, family trees) and art (a character, a scene). list_images shows them; get_image lets you see one. Every image needs a plain description (alt text) of what it shows.`;
 
 const CARD_KINDS = ['premise', 'character', 'canon_rule', 'style_rule', 'negative_constraint', 'world_fact', 'thread'] as const;
@@ -61,6 +64,11 @@ async function projectOfSection(db: SupabaseClient, sectionId: string) {
   const s = await rows<{ project_id: string } | null>(db.from('sections').select('project_id').eq('id', sectionId).maybeSingle());
   if (!s) throw new Error('No section with that id in your projects.');
   return s.project_id;
+}
+
+async function wordLists(db: SupabaseClient) {
+  const v = await rows<{ watch_words: string[]; ignored_words: string[] } | null>(db.from('voice_profiles').select('watch_words, ignored_words').is('project_id', null).maybeSingle());
+  return { watch_words: v?.watch_words ?? [], ignored_words: v?.ignored_words ?? [] };
 }
 
 async function banned(db: SupabaseClient) {
@@ -222,13 +230,39 @@ function register(server: McpServer, db: SupabaseClient) {
 
   tool(
     'word_stats',
-    'Writing stats for a project: word count, unique words, variety, words per sentence, and the most repeated words (common words left out). Alternative sections are left out.',
-    z.object({ project_id: z.string().uuid(), limit: z.number().int().min(1).max(200).default(40), include_names: z.boolean().default(false) }),
-    async ({ project_id, limit, include_names }) => {
-      const stats = computeStats(statParagraphs(await loadProject(db, project_id)), 400);
-      return text({ ...stats, top: stats.top.filter((w) => include_names || !w.name).slice(0, limit) });
+    "Writing stats for a project: word count, unique words, variety, words per sentence, and repeated words (common words left out). Each word has `usual`: how many times more often the project uses it than everyday English. sort 'unusual' lists the words that stand out most (the author's 'not a tell' words left out); sort 'count' lists the most used. Watch words are marked. Alternative sections are left out.",
+    z.object({
+      project_id: z.string().uuid(),
+      sort: z.enum(['unusual', 'count']).default('unusual'),
+      limit: z.number().int().min(1).max(200).default(40),
+      include_names: z.boolean().default(false),
+    }),
+    async ({ project_id, sort, limit, include_names }) => {
+      const stats = computeStats(statParagraphs(await loadProject(db, project_id)), Infinity, usual);
+      const lists = await wordLists(db);
+      const watch = new Set(lists.watch_words);
+      const pool = sort === 'unusual' ? unusualWords(stats.top, lists.ignored_words) : stats.top;
+      const top = pool
+        .filter((w) => include_names || !w.name)
+        .slice(0, limit)
+        .map((w) => ({ ...w, ...(watch.has(w.word) ? { watching: true } : {}) }));
+      return text({ ...stats, sort, top, watch_words: lists.watch_words });
     },
     true,
+  );
+
+  tool(
+    'set_watch_word',
+    "Add a word to the author's watch list (on: true) or take it off. Watch words are marked in the manuscript and kept rare in new writing. Only when the author asks.",
+    z.object({ word: z.string().trim().min(2).max(60), on: z.boolean().default(true) }),
+    async ({ word, on }) => {
+      const v = await rows<{ id: string; watch_words: string[] } | null>(db.from('voice_profiles').select('id, watch_words').is('project_id', null).maybeSingle());
+      if (!v) return fail('No voice profile yet.');
+      const w = word.toLowerCase();
+      const next = on ? [...new Set([...v.watch_words, w])] : v.watch_words.filter((x) => x !== w);
+      await rows(db.from('voice_profiles').update({ watch_words: next }).eq('id', v.id).select('id'));
+      return text({ watch_words: next });
+    },
   );
 
   tool(
@@ -269,16 +303,17 @@ function register(server: McpServer, db: SupabaseClient) {
 
   tool(
     'get_voice',
-    "How the author writes: rules that are on, banned words, notes, and writing samples.",
+    "How the author writes: rules that are on, banned words, watch words (keep rare), notes, and writing samples.",
     z.object({ include_samples: z.boolean().default(false) }),
     async ({ include_samples }) => {
-      const v = await rows<{ rules: { text: string; on: boolean }[]; banned_words: string[]; notes: string | null; voice_samples: { title: string; body: string }[] } | null>(
-        db.from('voice_profiles').select('rules, banned_words, notes, voice_samples(title, body)').is('project_id', null).maybeSingle(),
+      const v = await rows<{ rules: { text: string; on: boolean }[]; banned_words: string[]; watch_words: string[]; notes: string | null; voice_samples: { title: string; body: string }[] } | null>(
+        db.from('voice_profiles').select('rules, banned_words, watch_words, notes, voice_samples(title, body)').is('project_id', null).maybeSingle(),
       );
       if (!v) return text('No voice profile yet.');
       return text({
         rules: v.rules.filter((r) => r.on).map((r) => r.text),
         banned_words: v.banned_words,
+        watch_words: v.watch_words,
         notes: v.notes,
         samples: v.voice_samples.map((s) => (include_samples ? s : { title: s.title, words: s.body.split(/\s+/).length })),
       });

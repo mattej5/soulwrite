@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
-import { useRef, useState } from 'react';
+import { createContext, useContext, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Dialog, Field, Icon, IconButton, icons } from '@/components/ui';
 import { kindLabel, pickImage, uploadImage, useImageUrl, type Picked } from '@/lib/images';
+import { loadSpot } from '@/lib/resume';
 import { colors, fonts, radius, space } from '@/lib/theme';
 import type { ImageKind, StoryImage } from '@/lib/types';
 import { useWorkspace } from '@/lib/workspace';
@@ -166,6 +167,96 @@ export function HeadingImage({ sectionId }: { sectionId: string }) {
   );
 }
 
+// Dragging art from the library into the manuscript. The manuscript registers itself as the target;
+// x and y are window coordinates.
+export type ImageDropTarget = {
+  hover: (x: number, y: number) => void;
+  drop: (image: StoryImage) => void;
+  cancel: () => void;
+};
+type DropCtx = {
+  target: { current: ImageDropTarget | null };
+  register: (t: ImageDropTarget) => () => void;
+  setGhost: (g: { image: StoryImage; x: number; y: number } | null) => void;
+};
+const Drop = createContext<DropCtx | null>(null);
+const GHOST = 120;
+
+// Registers the manuscript as the drop target. Returns the unregister function, or null outside the provider.
+export function useImageDropRegister() {
+  return useContext(Drop)?.register ?? null;
+}
+
+export function ImageDropProvider({ children }: { children: ReactNode }) {
+  const target = useRef<ImageDropTarget | null>(null);
+  const box = useRef<ComponentRef<typeof View>>(null);
+  const [origin, setOrigin] = useState({ x: 0, y: 0 });
+  const [ghost, setGhost] = useState<{ image: StoryImage; x: number; y: number } | null>(null);
+  const [ctx] = useState<DropCtx>(() => ({
+    target,
+    setGhost,
+    register: (t) => {
+      target.current = t;
+      return () => {
+        if (target.current === t) target.current = null;
+      };
+    },
+  }));
+  return (
+    <Drop.Provider value={ctx}>
+      <View ref={box} style={{ flex: 1 }} onLayout={() => box.current?.measureInWindow((x, y) => setOrigin({ x, y }))}>
+        {children}
+        {ghost ? (
+          <View pointerEvents="none" style={[styles.ghost, { left: ghost.x - origin.x - GHOST / 2, top: ghost.y - origin.y - GHOST / 3 }]}>
+            <Picture path={ghost.image.path} alt="" width={ghost.image.width} height={ghost.image.height} />
+          </View>
+        ) : null}
+      </View>
+    </Drop.Provider>
+  );
+}
+
+// A library thumbnail that can be dragged onto the manuscript, between two paragraphs.
+function DraggableThumb({ image, onOpen }: { image: StoryImage; onOpen: () => void }) {
+  const ctx = useContext(Drop);
+  const active = useRef(false);
+  const pan = usePanGesture({
+    runOnJS: true,
+    enabled: Boolean(ctx),
+    minDistance: Platform.OS === 'web' ? 6 : undefined,
+    activateAfterLongPress: Platform.OS === 'web' ? undefined : 220,
+    onActivate: (e) => {
+      active.current = true;
+      if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      ctx?.setGhost({ image, x: e.absoluteX, y: e.absoluteY });
+    },
+    onUpdate: (e) => {
+      if (!active.current) return;
+      ctx?.setGhost({ image, x: e.absoluteX, y: e.absoluteY });
+      ctx?.target.current?.hover(e.absoluteX, e.absoluteY);
+    },
+    onFinalize: (e) => {
+      if (active.current) {
+        if (!e.canceled) ctx?.target.current?.drop(image);
+        else ctx?.target.current?.cancel();
+      }
+      active.current = false;
+      ctx?.setGhost(null);
+    },
+  });
+  return (
+    <GestureDetector gesture={pan}>
+      <Pressable
+        accessibilityRole="imagebutton"
+        accessibilityLabel={`${image.title ?? image.alt}. Open full size.`}
+        onPress={onOpen}
+        style={[styles.thumbWrap, Platform.OS === 'web' && ctx ? { cursor: 'grab' } : undefined]}>
+        <Picture path={image.path} alt={image.alt} width={image.width} height={image.height} style={styles.thumb} />
+      </Pressable>
+    </GestureDetector>
+  );
+}
+
 // Handlers the manuscript gives an image paragraph so it can be dragged between paragraphs.
 export type ImageDrag = {
   onStart: (id: string) => void;
@@ -217,7 +308,12 @@ export function InlineImage({ paragraphId, drag }: { paragraphId: string; drag?:
     <Animated.View style={[styles.inline, lifted && styles.lifted, style]}>
       <GestureDetector gesture={pan}>
         <View style={drag && Platform.OS === 'web' ? { cursor: lifted ? 'grabbing' : 'grab' } : undefined}>
-          <Pressable accessibilityRole="imagebutton" accessibilityLabel={`${media.alt}. Open full size.`} onPress={() => setViewing(true)}>
+          <Pressable
+            accessibilityRole="imagebutton"
+            accessibilityLabel={`${media.alt}. Open full size.`}
+            accessibilityActions={drag ? [...(drag.canStep(paragraphId, -1) ? [{ name: 'up', label: 'Move up' }] : []), ...(drag.canStep(paragraphId, 1) ? [{ name: 'down', label: 'Move down' }] : [])] : undefined}
+            onAccessibilityAction={(e) => drag?.onStep(paragraphId, e.nativeEvent.actionName === 'up' ? -1 : 1)}
+            onPress={() => setViewing(true)}>
             <Picture path={media.path} alt={media.alt} width={media.width} height={media.height} style={styles.inlineImage} />
           </Pressable>
           {drag ? (
@@ -230,8 +326,6 @@ export function InlineImage({ paragraphId, drag }: { paragraphId: string; drag?:
       {media.caption ? <Text style={styles.caption}>{media.caption}</Text> : null}
       <View style={styles.row}>
         <View style={{ flex: 1 }} />
-        {drag && drag.canStep(paragraphId, -1) ? <Button label="Move up" kind="plain" onPress={() => drag.onStep(paragraphId, -1)} /> : null}
-        {drag && drag.canStep(paragraphId, 1) ? <Button label="Move down" kind="plain" onPress={() => drag.onStep(paragraphId, 1)} /> : null}
         {source ? <Button label="Details" kind="plain" onPress={() => setEditing(true)} /> : null}
         <Button label="Remove from chapter" kind="plain" onPress={() => deleteParagraph(p.id)} />
       </View>
@@ -243,7 +337,7 @@ export function InlineImage({ paragraphId, drag }: { paragraphId: string; drag?:
 
 // The project's whole library: headings by chapter, references, and art.
 export function ImagesPanel({ sectionId }: { sectionId: string | null }) {
-  const { images, sections, bySection, deleteImage, placeImage } = useWorkspace();
+  const { project, images, sections, bySection, deleteImage, placeImage } = useWorkspace();
   const [viewing, setViewing] = useState<StoryImage | null>(null);
   const [editing, setEditing] = useState<StoryImage | null>(null);
   const reference = useAddImage('reference', null);
@@ -252,8 +346,11 @@ export function ImagesPanel({ sectionId }: { sectionId: string | null }) {
 
   async function place(img: StoryImage) {
     if (!sectionId) return;
-    const last = (bySection.get(sectionId) ?? []).at(-1);
-    await placeImage(img, sectionId, last?.id ?? null);
+    // After the paragraph at the top of the screen, so it lands where the author is reading. Drag it from there.
+    const list = bySection.get(sectionId) ?? [];
+    const spot = project ? await loadSpot(project.id) : null;
+    const here = spot?.section === sectionId ? list.find((p) => p.id === spot.para) : undefined;
+    await placeImage(img, sectionId, (here ?? list.at(-1))?.id ?? null);
   }
 
   const group = (kind: ImageKind, title: string, add?: () => void, addLabel?: string) => {
@@ -269,9 +366,13 @@ export function ImagesPanel({ sectionId }: { sectionId: string | null }) {
         {list.length ? (
           list.map((img) => (
             <View key={img.id} style={styles.item}>
-              <Pressable accessibilityRole="imagebutton" accessibilityLabel={`${img.title ?? img.alt}. Open full size.`} onPress={() => setViewing(img)} style={styles.thumbWrap}>
-                <Picture path={img.path} alt={img.alt} width={img.width} height={img.height} style={styles.thumb} />
-              </Pressable>
+              {kind === 'art' && sectionId ? (
+                <DraggableThumb image={img} onOpen={() => setViewing(img)} />
+              ) : (
+                <Pressable accessibilityRole="imagebutton" accessibilityLabel={`${img.title ?? img.alt}. Open full size.`} onPress={() => setViewing(img)} style={styles.thumbWrap}>
+                  <Picture path={img.path} alt={img.alt} width={img.width} height={img.height} style={styles.thumb} />
+                </Pressable>
+              )}
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={styles.itemTitle} numberOfLines={2}>
                   {img.title ?? img.alt}
@@ -332,6 +433,7 @@ const styles = StyleSheet.create({
   item: { flexDirection: 'row', gap: space.md, alignItems: 'flex-start' },
   thumbWrap: { width: 96 },
   thumb: { borderRadius: radius.control },
+  ghost: { position: 'absolute', width: GHOST, opacity: 0.85, borderRadius: radius.control, overflow: 'hidden', boxShadow: '0 8px 24px rgba(30, 26, 21, 0.28)' },
   itemTitle: { fontFamily: fonts.sansMedium, fontSize: 15, color: colors.ink },
   itemMeta: { fontFamily: fonts.sans, fontSize: 13, color: colors.muted },
   itemActions: { flexDirection: 'row', flexWrap: 'wrap', marginLeft: -space.md },

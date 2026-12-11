@@ -104,12 +104,6 @@ function relativeDay(iso: string): string {
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
-export async function loadBannedWords(): Promise<string[]> {
-  const { data, error } = await db().from('voice_profiles').select('banned_words').is('project_id', null).maybeSingle();
-  if (error) throw error;
-  return (data?.banned_words as string[] | undefined) ?? [];
-}
-
 // A new post at the end of a channel, optionally with its point (Ideas: Write a post).
 export async function addPost(projectId: string, point: string | null = null): Promise<string> {
   const { data: last } = await db().from('sections').select('position').eq('project_id', projectId).order('position', { ascending: false }).limit(1);

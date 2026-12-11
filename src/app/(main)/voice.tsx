@@ -15,7 +15,6 @@ export default function Voice() {
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<'sample' | null>(null);
   const [newRule, setNewRule] = useState('');
-  const [newWord, setNewWord] = useState('');
   const [sampleTitle, setSampleTitle] = useState('');
   const [sampleBody, setSampleBody] = useState('');
 
@@ -59,7 +58,7 @@ export default function Voice() {
       load();
     }
   }
-  const setField = (change: Partial<Pick<Profile, 'rules' | 'banned_words' | 'notes'>>) =>
+  const setField = (change: Partial<Pick<Profile, 'rules' | 'banned_words' | 'watch_words' | 'notes'>>) =>
     save(async () => {
       patch(profile.id, change);
       await updateProfile(profile.id, change);
@@ -69,11 +68,6 @@ export default function Voice() {
     if (!newRule.trim()) return;
     setField({ rules: [...profile.rules, { text: newRule.trim(), on: true }] });
     setNewRule('');
-  };
-  const addWord = () => {
-    const w = newWord.trim().toLowerCase();
-    if (w && !profile.banned_words.includes(w)) setField({ banned_words: [...profile.banned_words, w] });
-    setNewWord('');
   };
 
   return (
@@ -122,34 +116,12 @@ export default function Voice() {
         </Section>
 
         <Section label="Banned words">
-          <View style={styles.words}>
-            {profile.banned_words.map((w) => (
-              <Pressable
-                key={w}
-                accessibilityRole="button"
-                accessibilityLabel={`Remove ${w}`}
-                onPress={() => setField({ banned_words: profile.banned_words.filter((x) => x !== w) })}
-                style={styles.word}>
-                <Text style={styles.wordText}>{w}</Text>
-                <Icon name={icons.close} size={14} color={colors.muted} />
-              </Pressable>
-            ))}
-            {!profile.banned_words.length ? <Text style={styles.meta}>None yet.</Text> : null}
-          </View>
-          <View style={styles.addRow}>
-            <TextInput
-              aria-label="New banned word"
-              value={newWord}
-              onChangeText={setNewWord}
-              placeholder="Add a word or phrase"
-              placeholderTextColor={colors.muted}
-              style={styles.input}
-              maxLength={60}
-              autoCapitalize="none"
-              onSubmitEditing={addWord}
-            />
-            <Button label="Add" disabled={!newWord.trim()} onPress={addWord} />
-          </View>
+          <WordList words={profile.banned_words} noun="banned word" onChange={(banned_words) => setField({ banned_words })} />
+        </Section>
+
+        <Section label="Watch words">
+          <Text style={styles.meta}>Words you are cutting back, such as one model&apos;s habits. They are marked in the manuscript, and both AIs are told to use them sparingly.</Text>
+          <WordList words={profile.watch_words} noun="watch word" onChange={(watch_words) => setField({ watch_words })} />
         </Section>
 
         <Section label="Notes">
@@ -230,6 +202,42 @@ function Notes({ value, onSave }: { value: string | null; onSave: (notes: string
         if (notes !== value) onSave(notes);
       }}
     />
+  );
+}
+
+function WordList({ words, noun, onChange }: { words: string[]; noun: string; onChange: (words: string[]) => void }) {
+  const [draft, setDraft] = useState('');
+  const add = () => {
+    const w = draft.trim().toLowerCase();
+    if (w && !words.includes(w)) onChange([...words, w]);
+    setDraft('');
+  };
+  return (
+    <>
+      <View style={styles.words}>
+        {words.map((w) => (
+          <Pressable key={w} accessibilityRole="button" accessibilityLabel={`Remove ${w}`} onPress={() => onChange(words.filter((x) => x !== w))} style={styles.word}>
+            <Text style={styles.wordText}>{w}</Text>
+            <Icon name={icons.close} size={14} color={colors.muted} />
+          </Pressable>
+        ))}
+        {!words.length ? <Text style={styles.meta}>None yet.</Text> : null}
+      </View>
+      <View style={styles.addRow}>
+        <TextInput
+          aria-label={`New ${noun}`}
+          value={draft}
+          onChangeText={setDraft}
+          placeholder="Add a word or phrase"
+          placeholderTextColor={colors.muted}
+          style={styles.input}
+          maxLength={60}
+          autoCapitalize="none"
+          onSubmitEditing={add}
+        />
+        <Button label="Add" disabled={!draft.trim()} onPress={add} />
+      </View>
+    </>
   );
 }
 
