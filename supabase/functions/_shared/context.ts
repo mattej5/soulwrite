@@ -213,6 +213,7 @@ export async function buildContext(
     ['premise', 'Premise'],
     ['canon_rule', 'Canon rules'],
     ['character', 'Characters'],
+    ['theme', "Themes (what the story is about underneath; let scenes carry them, never state them)"],
     ['world_fact', 'World facts'],
   ];
   const cardLine = (c: Card) => `- ${c.author_owned ? '[LOCKED] ' : ''}${c.subject ? `${c.subject}: ` : ''}${c.body}`;

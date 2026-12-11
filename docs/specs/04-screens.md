@@ -73,7 +73,7 @@ src/app/
 - Saving bumps the version and marks any overlapping proposals as stale. A stale proposal shows "The text changed. Redo this proposal?" with Redo and Toss.
 
 ## Story bible
-- Tabs: All, Characters, Canon, Style, Threads.
+- Tabs: All, Characters, Canon, Themes, Style, Threads. Themes (added 2026-12-10, novels only) hold what the story is about underneath: the subject is the theme, the card says what the story says about it. New theme cards start as "your angle". The AI reads them as themes to carry through scenes, not to state; extraction from kept prose does not write them.
 - At the top: cards updated in the last 60 seconds (highlighted), then pending suggestions (dashed border, with Add and Not now).
 - **Author-owned cards:**
   - They show a lock and the label "Your angle."

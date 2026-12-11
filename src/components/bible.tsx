@@ -8,10 +8,11 @@ import { colors, fonts, minTouch, space } from '@/lib/theme';
 import type { BibleCard, CardHistory } from '@/lib/types';
 import { useWorkspace } from '@/lib/workspace';
 
-type Tab = 'all' | 'characters' | 'canon' | 'style' | 'threads' | 'continuity';
+type Tab = 'all' | 'characters' | 'canon' | 'themes' | 'style' | 'threads' | 'continuity';
 const TAB_KINDS: Record<Exclude<Tab, 'all' | 'continuity'>, CardKind[]> = {
   characters: ['character'],
   canon: ['premise', 'canon_rule', 'world_fact'],
+  themes: ['theme'],
   style: ['style_rule', 'negative_constraint'],
   threads: ['thread'],
 };
@@ -19,6 +20,7 @@ const TAB_LABELS: Record<Tab, string> = {
   all: 'All',
   characters: 'Characters',
   canon: 'Canon',
+  themes: 'Themes',
   style: 'Style',
   threads: 'Threads',
   continuity: 'Continuity',
@@ -32,8 +34,9 @@ const KIND_LABELS: Record<CardKind, string> = {
   negative_constraint: 'Never',
   world_fact: 'World fact',
   thread: 'Thread',
+  theme: 'Theme',
 };
-const OWNED_BY_DEFAULT: CardKind[] = ['character', 'canon_rule', 'style_rule'];
+const OWNED_BY_DEFAULT: CardKind[] = ['character', 'canon_rule', 'style_rule', 'theme'];
 
 export function kindLabel(kind: CardKind, type?: string) {
   if (type === 'article' && kind === 'premise') return 'Thesis';
@@ -66,7 +69,7 @@ export function BiblePanel({ sectionId, onShown }: { sectionId?: string | null; 
   if (!project) return null;
 
   const t = templates[project.type];
-  const tabs = (['all', 'characters', 'canon', 'style', 'threads', 'continuity'] as Tab[]).filter(
+  const tabs = (['all', 'characters', 'canon', 'themes', 'style', 'threads', 'continuity'] as Tab[]).filter(
     (k) => k === 'all' || (k === 'continuity' ? Boolean(sectionId) : TAB_KINDS[k].some((kind) => t.cardKinds.includes(kind))),
   );
   const inTab = (c: BibleCard) => tab === 'all' || (tab !== 'continuity' && TAB_KINDS[tab].includes(c.kind));
@@ -250,8 +253,14 @@ export function BiblePanel({ sectionId, onShown }: { sectionId?: string | null; 
                 ))}
               </View>
             ) : null}
-            <Field label="Subject" value={draft.subject} onChangeText={(subject) => setDraft({ ...draft, subject })} placeholder="Optional" />
-            <Field label="Card" value={draft.body} onChangeText={(body) => setDraft({ ...draft, body })} multiline />
+            <Field label={draft.kind === 'theme' ? 'Theme' : 'Subject'} value={draft.subject} onChangeText={(subject) => setDraft({ ...draft, subject })} placeholder={draft.kind === 'theme' ? 'Grief, inheritance, forgiveness' : 'Optional'} />
+            <Field
+              label="Card"
+              value={draft.body}
+              onChangeText={(body) => setDraft({ ...draft, body })}
+              placeholder={draft.kind === 'theme' ? 'What the story says about it, and where it shows up' : undefined}
+              multiline
+            />
             <View style={styles.toggle}>
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={styles.toggleTitle}>Your angle</Text>

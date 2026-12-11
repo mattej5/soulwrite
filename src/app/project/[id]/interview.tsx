@@ -21,7 +21,7 @@ const CANON: Record<string, string> = {
   'Original world': 'original',
 };
 // Cards the author makes in the interview are theirs to lock, where the kind allows it.
-const OWNED: CardKind[] = ['character', 'canon_rule', 'style_rule'];
+const OWNED: CardKind[] = ['character', 'canon_rule', 'style_rule', 'theme'];
 
 export default function Interview() {
   const ws = useWorkspace();

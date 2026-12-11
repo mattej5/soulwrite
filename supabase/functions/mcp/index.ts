@@ -25,7 +25,7 @@ const INSTRUCTIONS = `SoulWrite is the author's writing workspace. You act for t
 - To cut back an overused word: word_stats (sort "unusual" lists words used far more than everyday English, where model habits show), then find_word with keep (how many uses stay), then one propose_rewrite per listed paragraph. Vary the replacements, or rephrase so the word is not needed.
 - The author keeps three kinds of images: chapter headings (one per chapter), references (maps, floor plans, family trees) and art (a character, a scene). list_images shows them; get_image lets you see one. Every image needs a plain description (alt text) of what it shows.`;
 
-const CARD_KINDS = ['premise', 'character', 'canon_rule', 'style_rule', 'negative_constraint', 'world_fact', 'thread'] as const;
+const CARD_KINDS = ['premise', 'character', 'canon_rule', 'theme', 'style_rule', 'negative_constraint', 'world_fact', 'thread'] as const;
 const IDEA_KINDS = ['line', 'hook', 'scene', 'twist', 'image', 'post', 'article'] as const;
 const PROJECT_TYPES = ['novel', 'article', 'script', 'short_post'] as const;
 const SECTION_LABEL: Record<(typeof PROJECT_TYPES)[number], string> = { novel: 'Chapter 1', article: 'Section 1', script: 'Segment 1', short_post: 'Untitled post' };

@@ -46,6 +46,7 @@ const KIND_HELP: Record<string, string> = {
   style_rule: 'style_rule: how the writing should sound or feel',
   negative_constraint: 'negative_constraint: something the writing must never do',
   world_fact: 'world_fact: a fact or source the piece must include',
+  theme: 'theme: what the story is about underneath; subject is the theme in a word or two',
 };
 
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;

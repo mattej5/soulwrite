@@ -7,7 +7,8 @@ export type CardKind =
   | 'style_rule'
   | 'negative_constraint'
   | 'world_fact'
-  | 'thread';
+  | 'thread'
+  | 'theme';
 
 export type Question = { key: string; ask: string; chips?: string[]; makesCards: CardKind[] };
 
@@ -36,7 +37,7 @@ export const templates: Record<ProjectType, Template> = {
     description: 'Chapters, story bible, canon rules, open threads',
     sectionLabel: 'Chapter',
     singleSection: false,
-    cardKinds: ['premise', 'character', 'canon_rule', 'style_rule', 'negative_constraint', 'world_fact', 'thread'],
+    cardKinds: ['premise', 'character', 'canon_rule', 'theme', 'style_rule', 'negative_constraint', 'world_fact', 'thread'],
     threads: true,
     interview: [
       { key: 'premise', ask: "What's the story, in a sentence or two?", makesCards: ['premise'] },

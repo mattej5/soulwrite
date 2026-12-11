@@ -20,7 +20,7 @@ const Input = z.object({
 
 // Card kinds chat may suggest, per template (mirror of src/lib/templates.ts).
 const CARD_KINDS: Record<string, string[]> = {
-  novel: ['premise', 'character', 'canon_rule', 'style_rule', 'negative_constraint', 'world_fact', 'thread'],
+  novel: ['premise', 'character', 'canon_rule', 'theme', 'style_rule', 'negative_constraint', 'world_fact', 'thread'],
   article: ['premise', 'world_fact', 'style_rule', 'negative_constraint'],
   script: ['premise', 'character', 'style_rule', 'negative_constraint'],
   short_post: ['style_rule', 'negative_constraint'],

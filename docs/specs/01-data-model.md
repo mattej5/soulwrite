@@ -16,7 +16,7 @@ create type project_type as enum ('novel', 'article', 'script', 'short_post');
 create type paragraph_kind as enum ('prose', 'break', 'note');  -- break = scene break, note = set-off text like a letter
 create type revision_status as enum ('pending', 'kept', 'tossed', 'undone', 'stale');
 create type revision_source as enum ('chat', 'anchor', 'vague', 'interview');
-create type card_kind as enum ('premise', 'character', 'canon_rule', 'style_rule', 'negative_constraint', 'world_fact', 'thread');
+create type card_kind as enum ('premise', 'character', 'canon_rule', 'style_rule', 'negative_constraint', 'world_fact', 'thread', 'theme'); -- theme added in 0021
 create type card_status as enum ('active', 'pending', 'dismissed', 'archived');
 create type card_origin as enum ('author', 'interview', 'auto_from_prose', 'chat_suggestion');
 create type thread_state as enum ('open', 'paid_off');
