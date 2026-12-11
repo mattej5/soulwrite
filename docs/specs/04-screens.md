@@ -69,6 +69,7 @@ src/app/
 
 ### Author editing
 - Double-tap (compact) or click (regular) puts a paragraph in edit mode, with a plain multiline text field.
+- Bold and italic are inline Markdown stored in the paragraph text: `**bold**`, `*italic*` (underscore forms too). The editor shows the markers; B and I buttons under the field (and Cmd/Ctrl+B, Cmd/Ctrl+I on web) wrap or unwrap the selection. Everywhere else the text renders styled. Copy as plain strips the markers, Markdown keeps them, rich text converts them.
 - Enter at the end of a paragraph creates a new paragraph. Backspace in an empty paragraph deletes it, with Undo.
 - Saving bumps the version and marks any overlapping proposals as stale. A stale proposal shows "The text changed. Redo this proposal?" with Redo and Toss.
 

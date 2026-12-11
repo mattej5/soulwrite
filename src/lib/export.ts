@@ -3,6 +3,7 @@ import { StringFormat } from 'expo-clipboard';
 import { Platform } from 'react-native';
 
 import type { Paragraph, Section } from './types';
+import { inlineHtml, stripInline } from '../../supabase/functions/_shared/inline';
 
 // docs/specs/18-public-reading.md, "Copy for another platform". Text only: author notes and images stay behind.
 export type Format = 'plain' | 'markdown' | 'rich';
@@ -38,9 +39,9 @@ export function build(format: Format, title: string | null, pieces: Piece[]): { 
         md.push('---');
         html.push('<hr>');
       } else {
-        text.push(p.body);
+        text.push(stripInline(p.body));
         md.push(p.body);
-        html.push(`<p>${esc(p.body).replace(/\n/g, '<br>')}</p>`);
+        html.push(`<p>${inlineHtml(p.body, esc).replace(/\n/g, '<br>')}</p>`);
       }
     }
   }

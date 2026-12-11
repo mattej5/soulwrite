@@ -6,7 +6,7 @@ import Animated, { interpolate, useAnimatedStyle, useReducedMotion, useSharedVal
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { Icon, icons } from '@/components/ui';
-import { useProseStyle } from '@/lib/reading';
+import { Inline, useProseStyle } from '@/lib/reading';
 import { breakpoints, colors, fonts, minTouch, radius, space } from '@/lib/theme';
 import type { Revision } from '@/lib/types';
 
@@ -219,10 +219,13 @@ function Changed({ before, after, prose }: { before: string; after: string; pros
 }
 
 function Added({ body, prose }: { body: string; prose: ProseStyle }) {
+  const family = useProseStyle().fontFamily;
   return (
     <View style={styles.added} accessibilityLabel="New paragraph">
       <Text style={styles.plus}>+</Text>
-      <Text style={[prose, styles.addedText]}>{body}</Text>
+      <Text style={[prose, styles.addedText]}>
+        <Inline body={body} family={family} />
+      </Text>
     </View>
   );
 }

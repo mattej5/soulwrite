@@ -19,8 +19,9 @@ import {
   type PublicContents,
   type PublicParagraph,
 } from '@/lib/public';
-import { useProseStyle } from '@/lib/reading';
+import { Inline, useProseStyle } from '@/lib/reading';
 import { breakpoints, colors, fonts, radius, space } from '@/lib/theme';
+import { stripInline } from '../../../supabase/functions/_shared/inline';
 
 // docs/specs/18-public-reading.md. No sign-in: anyone with the link reads, reacts and comments.
 export default function Read() {
@@ -232,11 +233,13 @@ function Para({ slug, p, compact, open, onOpen, counts, mine, onReact, comments,
     <View style={styles.para}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${p.body}`}
+        accessibilityLabel={stripInline(p.body)}
         accessibilityHint={open ? 'Closes reactions and comments for this paragraph.' : 'Opens reactions and comments for this paragraph.'}
         onPress={onOpen}
         style={({ pressed }) => [styles.text, open && styles.textOpen, pressed && { backgroundColor: colors.sunk }]}>
-        <Text style={[styles.prose, prose]}>{p.body}</Text>
+        <Text style={[styles.prose, prose]}>
+          <Inline body={p.body} family={prose.fontFamily} />
+        </Text>
       </Pressable>
       {!open && (shown.length || comments.length) ? (
         <Pressable accessibilityRole="button" accessibilityLabel="Show reactions and comments" onPress={onOpen} style={styles.summary}>

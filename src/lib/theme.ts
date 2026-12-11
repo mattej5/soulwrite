@@ -20,6 +20,8 @@ export const colors = {
 export const fonts = {
   serif: 'Literata_400Regular',
   serifBold: 'Literata_600SemiBold',
+  serifItalic: 'Literata_400Regular_Italic',
+  serifBoldItalic: 'Literata_600SemiBold_Italic',
   // Wordmark only (docs/specs/10-soul.md). Never for body text, buttons or labels.
   hand: 'HomemadeApple_400Regular',
   sans: 'Inter_400Regular',

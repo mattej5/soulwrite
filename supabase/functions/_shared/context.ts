@@ -15,6 +15,9 @@ export const HARD_RULES = [
   'Write prose only inside proposed[].body. The chat reply is conversation, not prose.',
 ];
 
+export const FORMATTING =
+  'Formatting: paragraph text takes inline Markdown, **bold** and *italic* only (no headings, lists, links or underscores for emphasis). Use italics where print would: a stressed word, a character\'s unspoken thought, a title, a foreign word. Use bold rarely. Keep markers the author already has.';
+
 const SAMPLE_WORDS = 600;
 const SAMPLES_TOTAL_WORDS = 1800;
 const WINDOW_MAX = 30;
@@ -263,6 +266,6 @@ export async function buildContext(
     parts.push(`# Recent chat\n${chat.reverse().map((m) => `${m.role === 'user' ? 'Author' : 'You'}: ${m.body}`).join('\n')}`);
   }
 
-  const system = `${ROLE}\n\nHard rules:\n${HARD_RULES.map((r) => `- ${r}`).join('\n')}`;
+  const system = `${ROLE}\n\nHard rules:\n${HARD_RULES.map((r) => `- ${r}`).join('\n')}\n\n${FORMATTING}`;
   return { system, context: parts.join('\n\n'), project, section, sections, numbers, inSection, paras, banned: profile?.banned_words ?? [], retrieval };
 }

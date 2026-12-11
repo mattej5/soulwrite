@@ -2,7 +2,7 @@ import { AtkinsonHyperlegible_400Regular } from '@expo-google-fonts/atkinson-hyp
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter';
 import { HomemadeApple_400Regular } from '@expo-google-fonts/homemade-apple';
 import { Lexend_400Regular } from '@expo-google-fonts/lexend';
-import { Literata_400Regular, Literata_600SemiBold, useFonts } from '@expo-google-fonts/literata';
+import { Literata_400Regular, Literata_400Regular_Italic, Literata_600SemiBold, Literata_600SemiBold_Italic, useFonts } from '@expo-google-fonts/literata';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -21,6 +21,8 @@ function RootStack() {
   const [fontsLoaded] = useFonts({
     Literata_400Regular,
     Literata_600SemiBold,
+    Literata_400Regular_Italic,
+    Literata_600SemiBold_Italic,
     HomemadeApple_400Regular,
     Inter_400Regular,
     Inter_500Medium,

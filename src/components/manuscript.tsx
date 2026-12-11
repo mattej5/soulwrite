@@ -2,16 +2,17 @@ import * as Haptics from 'expo-haptics';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { InkLines } from '@/components/thinking';
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { FlatList, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 
 import { HeadingImage, InlineImage, useAddImage, useImageDropRegister, type ImageDrag, type ImageDropTarget } from '@/components/images';
 import { ProposalCard } from '@/components/proposal';
 import { Button, Icon, icons } from '@/components/ui';
-import { useProseStyle } from '@/lib/reading';
+import { emphasis, useProseStyle } from '@/lib/reading';
 import { breakpoints, colors, fonts, radius, space } from '@/lib/theme';
 import type { Paragraph, Revision } from '@/lib/types';
 import { useWorkspace } from '@/lib/workspace';
+import { inlineRuns, sourceOffset } from '../../supabase/functions/_shared/inline';
 
 const VIEWABILITY = { itemVisiblePercentThreshold: 50 };
 
@@ -563,7 +564,8 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
                   if (glow && item.kind === 'prose') onToggle(item.id);
                   else {
                     const ev = e.nativeEvent as unknown as { clientX?: number; clientY?: number; pageX: number; pageY: number };
-                    caret.current = clickOffset(ev.clientX ?? ev.pageX, ev.clientY ?? ev.pageY);
+                    const at = clickOffset(ev.clientX ?? ev.pageX, ev.clientY ?? ev.pageY);
+                    caret.current = at === undefined ? undefined : sourceOffset(item.body, at);
                     tap(item, e.timeStamp);
                   }
                 }}
@@ -679,25 +681,33 @@ const MARK = { dataSet: { paraText: '1' } } as object;
 function ParagraphText({ p, compact, highlight, soft }: { p: Paragraph; compact: boolean; highlight: RegExp | null; soft?: boolean }) {
   const size = useProseStyle(compact);
   if (p.kind === 'break') return <Text style={styles.break}>⁂</Text>;
-  if (p.kind === 'note') return <Text {...MARK} style={[styles.prose, size, styles.note]}>{p.body}</Text>;
-  if (highlight && p.body) {
-    // split with one capture group puts the hits at odd indexes.
-    const parts = p.body.split(highlight);
-    return (
-      <Text {...MARK} style={[styles.prose, size]}>
-        {parts.map((part, i) =>
-          i % 2 ? (
-            <Text key={i} style={soft ? styles.watchHit : styles.hit}>
+  if (!p.body) return <Text {...MARK} style={[styles.prose, size, styles.blank]}> </Text>;
+  const hl = p.kind === 'note' ? null : highlight;
+  return (
+    <Text {...MARK} style={[styles.prose, size, p.kind === 'note' && styles.note]}>
+      {inlineRuns(p.body).map((r, i) => {
+        // split with one capture group puts the hits at odd indexes.
+        const parts = hl ? r.text.split(hl) : [r.text];
+        const inner = parts.map((part, j) =>
+          j % 2 ? (
+            <Text key={j} style={soft ? styles.watchHit : styles.hit}>
               {part}
             </Text>
           ) : (
             part
           ),
-        )}
-      </Text>
-    );
-  }
-  return <Text {...MARK} style={[styles.prose, size, !p.body && styles.blank]}>{p.body || ' '}</Text>;
+        );
+        const em = emphasis(size.fontFamily, r.bold, r.italic);
+        return em ? (
+          <Text key={i} style={em}>
+            {inner}
+          </Text>
+        ) : (
+          <Fragment key={i}>{inner}</Fragment>
+        );
+      })}
+    </Text>
+  );
 }
 
 type EditorProps = {
@@ -735,7 +745,53 @@ function Editor({ paragraph, caret, compact, onSplit, onEmptyBackspace, onDone }
     el?.setSelectionRange(start, start);
   }, [start]);
 
+  const sel = useRef({ start, end: start });
+  const pendingSel = useRef<{ start: number; end: number } | null>(null);
+  // Web: a click on Bold or Italic must not take focus from the field, or the edit ends.
+  const bar = useRef<ComponentRef<typeof View>>(null);
+  useEffect(() => {
+    const el = bar.current as unknown as HTMLElement | null;
+    if (Platform.OS !== 'web' || !el) return;
+    const hold = (e: MouseEvent) => e.preventDefault();
+    el.addEventListener('mousedown', hold);
+    return () => el.removeEventListener('mousedown', hold);
+  }, []);
+  useLayoutEffect(() => {
+    const next = pendingSel.current;
+    if (!next) return;
+    pendingSel.current = null;
+    sel.current = next;
+    if (Platform.OS === 'web') {
+      const el = input.current as unknown as HTMLTextAreaElement | null;
+      el?.focus({ preventScroll: true });
+      el?.setSelectionRange(next.start, next.end);
+    } else {
+      input.current?.focus();
+      input.current?.setSelection(next.start, next.end);
+    }
+  }, [text]);
+
+  function wrap(marker: '**' | '*') {
+    const el = Platform.OS === 'web' ? (input.current as unknown as HTMLTextAreaElement | null) : null;
+    const { start: a, end: b } = el ? { start: el.selectionStart, end: el.selectionEnd } : sel.current;
+    const n = marker.length;
+    const before = text.slice(Math.max(0, a - 3), a);
+    const wrapped =
+      text.slice(a - n, a) === marker &&
+      text.slice(b, b + n) === marker &&
+      // *italic* inside **bold**: a lone star is the italic marker only when it is not part of a pair.
+      (marker === '**' || before === '***' || !before.endsWith('**'));
+    const next = wrapped
+      ? text.slice(0, a - n) + text.slice(a, b) + text.slice(b + n)
+      : text.slice(0, a) + marker + text.slice(a, b) + marker + text.slice(b);
+    const shift = wrapped ? -n : n;
+    pendingSel.current = { start: a + shift, end: b + shift };
+    setText(next);
+  }
+
+
   return (
+    <View>
     <TextInput
       ref={input}
       scrollEnabled={false}
@@ -752,7 +808,15 @@ function Editor({ paragraph, caret, compact, onSplit, onEmptyBackspace, onDone }
           setText(next);
         }
       }}
+      onSelectionChange={(e) => {
+        sel.current = e.nativeEvent.selection;
+      }}
       onKeyPress={(e) => {
+        const key = e.nativeEvent as unknown as { key: string; metaKey?: boolean; ctrlKey?: boolean };
+        if ((key.metaKey || key.ctrlKey) && (key.key === 'b' || key.key === 'i')) {
+          e.preventDefault();
+          return wrap(key.key === 'b' ? '**' : '*');
+        }
         if (e.nativeEvent.key === 'Backspace' && text === '') {
           handled.current = true;
           onEmptyBackspace();
@@ -763,6 +827,16 @@ function Editor({ paragraph, caret, compact, onSplit, onEmptyBackspace, onDone }
       }}
       style={[styles.prose, prose, styles.editor, paragraph.kind === 'note' && styles.note, Platform.OS !== 'web' && grown ? { height: grown + 2 * space.xs + 2 } : null]}
     />
+      <View ref={bar} style={styles.formatBar}>
+        <Pressable onPress={() => wrap('**')} accessibilityRole="button" accessibilityLabel="Bold" style={styles.formatButton}>
+          <Text style={[styles.formatText, { fontFamily: fonts.sansBold }]}>B</Text>
+        </Pressable>
+        <Pressable onPress={() => wrap('*')} accessibilityRole="button" accessibilityLabel="Italic" style={styles.formatButton}>
+          <Text style={[styles.formatText, { fontFamily: fonts.serifItalic }]}>I</Text>
+        </Pressable>
+        <Text style={styles.formatHint}>{Platform.OS === 'web' ? '**bold**  *italic*  ⌘B  ⌘I' : '**bold**  *italic*'}</Text>
+      </View>
+    </View>
   );
 }
 
@@ -857,5 +931,9 @@ const styles = StyleSheet.create({
     paddingRight: space.md,
   },
   footer: { flexDirection: 'row', flexWrap: 'wrap', marginLeft: 48, gap: space.md },
+  formatBar: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginBottom: space.xs },
+  formatButton: { minWidth: 36, minHeight: 32, alignItems: 'center', justifyContent: 'center', borderRadius: radius.control, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
+  formatText: { fontSize: 15, color: colors.ink },
+  formatHint: { marginLeft: space.sm, fontFamily: fonts.sans, fontSize: 12, color: colors.muted },
   addText: { fontFamily: fonts.sansMedium, fontSize: 15, color: colors.accent },
 });

@@ -1,6 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { TextStyle } from 'react-native';
+import { createContext, Fragment, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Text, type TextStyle } from 'react-native';
+
+import { inlineRuns } from '../../supabase/functions/_shared/inline';
 
 import { fonts } from './theme';
 
@@ -57,6 +59,29 @@ export function useReading() {
 }
 
 // Font, size and line height for prose. Compact screens read one point smaller.
+// **bold** and *italic* in prose. Literata has real bold and italic faces; the other reading fonts are synthesized.
+export function emphasis(family: string | undefined, bold: boolean, italic: boolean): TextStyle | null {
+  if (!bold && !italic) return null;
+  if (family === fonts.serif) {
+    return { fontFamily: bold ? (italic ? fonts.serifBoldItalic : fonts.serifBold) : fonts.serifItalic };
+  }
+  return { fontWeight: bold ? '700' : undefined, fontStyle: italic ? 'italic' : undefined };
+}
+
+// Prose body with its **bold** and *italic* rendered. Goes inside a <Text> that carries the prose style.
+export function Inline({ body, family }: { body: string; family?: string }) {
+  return inlineRuns(body).map((r, i) => {
+    const em = emphasis(family, r.bold, r.italic);
+    return em ? (
+      <Text key={i} style={em}>
+        {r.text}
+      </Text>
+    ) : (
+      <Fragment key={i}>{r.text}</Fragment>
+    );
+  });
+}
+
 export function useProseStyle(compact = false): TextStyle {
   const { reading } = useReading();
   return useMemo(() => {

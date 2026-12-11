@@ -31,6 +31,7 @@ Read (no AI cost):
 - `find_word(project_id, word, keep?)`: every paragraph that uses the word. With `keep`, which paragraphs to rewrite so that many uses remain (0 removes it). The outside AI then calls `propose_rewrite` per paragraph.
 
 Write:
+- Paragraph text (in and out) carries inline Markdown, `**bold**` and `*italic*` only.
 - `propose_rewrite(section_id, paragraph_ids, paragraphs[], intent, continuity_note?)`: a pending proposal over that span. The deterministic scan (em dashes, banned words) fills the bible check. The paid reviewer does not run.
 - `propose_insert(section_id, after_paragraph_id | null, paragraphs[], intent)`: new paragraphs at a spot. Null means the start of the section.
 - `keep_proposal`, `toss_proposal`, `undo_proposal`: the same functions the app calls.
