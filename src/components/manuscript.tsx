@@ -265,6 +265,26 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
   const hi = picked.length ? Math.max(...picked) : -1;
   const position = new Map(paragraphs.map((p, i) => [p.id, i]));
 
+  // Web: where in the paragraph's text the click landed, so the editor opens with the caret there.
+  const caret = useRef<number | undefined>(undefined);
+  function clickOffset(x: number, y: number) {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return undefined;
+    const doc = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null };
+    const at = doc.caretPositionFromPoint
+      ? doc.caretPositionFromPoint(x, y)
+      : (() => {
+          const range = document.caretRangeFromPoint?.(x, y);
+          return range ? { offsetNode: range.startContainer, offset: range.startOffset } : null;
+        })();
+    const node = at?.offsetNode ?? null;
+    const el = (node instanceof Element ? node : node?.parentElement)?.closest('[data-para-text]');
+    if (!el || !at) return undefined;
+    const before = document.createRange();
+    before.setStart(el, 0);
+    before.setEnd(at.offsetNode, at.offset);
+    return before.toString().length;
+  }
+
   function tap(p: Paragraph, now: number) {
     if (p.kind === 'image') return;
     if (clickToEdit) return setEditing(p.id);
@@ -379,6 +399,7 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
   async function startTyping() {
     const last = paragraphs[paragraphs.length - 1];
     const [p] = await insertParagraphs(sectionId, last?.id ?? null, ['']);
+    caret.current = undefined;
     if (p) setEditing(p.id);
   }
 
@@ -387,11 +408,13 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
     await saveParagraph(p.id, first);
     const created = await insertParagraphs(sectionId, p.id, rest);
     const target = created[created.length - 1];
+    caret.current = 0;
     if (target) setEditing(target.id);
   }
 
   async function removeEmpty(p: Paragraph) {
     const idx = paragraphs.findIndex((x) => x.id === p.id);
+    caret.current = undefined;
     setEditing(paragraphs[idx - 1]?.id ?? null);
     const gone = await deleteParagraph(p.id);
     if (gone) onDeleted(gone);
@@ -432,7 +455,8 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
       }}
       contentContainerStyle={[styles.list, compact && styles.listCompact]}
       keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
+      // Web dismisses on every scroll, which would end the edit while the author scrolls to the spot.
+      keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}
       initialNumToRender={30}
       onViewableItemsChanged={viewable}
       viewabilityConfig={VIEWABILITY}
@@ -520,6 +544,7 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
             ) : editing === item.id ? (
               <Editor
                 paragraph={item}
+                caret={caret.current}
                 compact={compact}
                 onSplit={(text) => split(item, text)}
                 onEmptyBackspace={() => removeEmpty(item)}
@@ -536,7 +561,11 @@ export function Manuscript({ sectionId, clickToEdit, onDeleted, selected, onTogg
                   if (editing && editing !== item.id) return Keyboard.dismiss();
                   clearMark();
                   if (glow && item.kind === 'prose') onToggle(item.id);
-                  else tap(item, e.timeStamp);
+                  else {
+                    const ev = e.nativeEvent as unknown as { clientX?: number; clientY?: number; pageX: number; pageY: number };
+                    caret.current = clickOffset(ev.clientX ?? ev.pageX, ev.clientY ?? ev.pageY);
+                    tap(item, e.timeStamp);
+                  }
                 }}
                 // Editing needs two quick taps, which a screen reader cannot send: it gets an Edit action instead.
                 accessibilityRole="button"
@@ -644,15 +673,18 @@ function InkWash({ kept }: { kept: boolean }) {
   return <Animated.View pointerEvents="none" style={[styles.wash, style]} />;
 }
 
+// Web: marks the element whose text the click offset is measured in (data-para-text).
+const MARK = { dataSet: { paraText: '1' } } as object;
+
 function ParagraphText({ p, compact, highlight, soft }: { p: Paragraph; compact: boolean; highlight: RegExp | null; soft?: boolean }) {
   const size = useProseStyle(compact);
   if (p.kind === 'break') return <Text style={styles.break}>⁂</Text>;
-  if (p.kind === 'note') return <Text style={[styles.prose, size, styles.note]}>{p.body}</Text>;
+  if (p.kind === 'note') return <Text {...MARK} style={[styles.prose, size, styles.note]}>{p.body}</Text>;
   if (highlight && p.body) {
     // split with one capture group puts the hits at odd indexes.
     const parts = p.body.split(highlight);
     return (
-      <Text style={[styles.prose, size]}>
+      <Text {...MARK} style={[styles.prose, size]}>
         {parts.map((part, i) =>
           i % 2 ? (
             <Text key={i} style={soft ? styles.watchHit : styles.hit}>
@@ -665,18 +697,20 @@ function ParagraphText({ p, compact, highlight, soft }: { p: Paragraph; compact:
       </Text>
     );
   }
-  return <Text style={[styles.prose, size, !p.body && styles.blank]}>{p.body || ' '}</Text>;
+  return <Text {...MARK} style={[styles.prose, size, !p.body && styles.blank]}>{p.body || ' '}</Text>;
 }
 
 type EditorProps = {
   paragraph: Paragraph;
+  // Web: where the caret starts. Defaults to the end of the text.
+  caret?: number;
   compact: boolean;
   onSplit: (text: string) => void;
   onEmptyBackspace: () => void;
   onDone: (body: string) => void;
 };
 
-function Editor({ paragraph, compact, onSplit, onEmptyBackspace, onDone }: EditorProps) {
+function Editor({ paragraph, caret, compact, onSplit, onEmptyBackspace, onDone }: EditorProps) {
   const prose = useProseStyle(compact);
   const [text, setText] = useState(paragraph.body);
   const handled = useRef(false);
@@ -692,6 +726,14 @@ function Editor({ paragraph, compact, onSplit, onEmptyBackspace, onDone }: Edito
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
   }, [text, prose.fontSize, prose.lineHeight]);
+
+  const [start] = useState(() => Math.min(caret ?? paragraph.body.length, paragraph.body.length));
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const el = input.current as unknown as HTMLTextAreaElement | null;
+    el?.focus({ preventScroll: true });
+    el?.setSelectionRange(start, start);
+  }, [start]);
 
   return (
     <TextInput
